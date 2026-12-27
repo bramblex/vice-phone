@@ -267,13 +267,61 @@
   }
 
   /* =========================================================
-     3x4 FRAMELESS ICON GRID (Unified Size, Squircle & Filter)
+     4x6 FRAMELESS ICON GRID (Unified Size, Squircle & Filter)
      ========================================================= */
-  .grid-wrap {
+  .reminders {
+    margin: 5px 4px 8px;
+    padding: 10px 16px;
+    border: 2px solid #ffffff38;
+    border-radius: 21px;
+    background: linear-gradient(115deg,#17172de8,#23182dcc);
+    display:flex; align-items:center; gap:14px;
+    flex:none; color:white;
+    box-shadow:0 5px 14px #07051d40;
+  }
+  .reminders[hidden], .reminders small[hidden] { display:none }
+  .reminders.focused { border-color:var(--vice-gold,#ffda7d); background:#37243eed; box-shadow:0 0 0 2px #ffca6766 }
+  .reminders strong { display:block; font-size:21px; line-height:26px }
+  .reminders small { display:block; font-size:17px; line-height:23px; color:#e5def3 }
+  .reminders > svg, .reminders .arrow { flex:none }
+  .rem-copy { min-width:0; flex:1; font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif }
+  .rem-line { display:flex; align-items:baseline; gap:9px; font-size:17px; line-height:24px }
+  .rem-line span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+  .rem-line .source { max-width:36%; flex:none; font-size:15px; color:#dfc6fb; font-weight:600 }
+  .rem-line .message { color:#fff; font-weight:500 }
+  .reminders .arrow { margin-left:auto; width:13px; height:13px; border:solid #ffffffbc; border-width:3px 3px 0 0; transform:rotate(45deg) }
+  .reminders.focused .arrow { border-color:#ffda7d }
+  .reminders { grid-column: 1 / -1; justify-self: stretch; height:110px; padding:16px 20px; margin:0 4px }
+  .icon-box.stock svg { width:100%; height:100%; filter:none }
+  .reminders { grid-row:1 }
+  #d-player {
+    grid-row:6; grid-column:1/-1; justify-self:stretch; margin:0 4px;
+    height:110px; padding:14px 18px; border-radius:21px;
+    background:linear-gradient(115deg,#1d1128ef,#120f22ed);
+  }
+  #d-player .vinyl-mini { width:66px; height:66px; flex:0 0 66px }
+  #d-player.focused, .tile.app-widget.focused { outline:3px solid var(--vice-gold); outline-offset:1px }
+  .tile.app-widget {
+    height:110px; padding:12px; gap:12px; border-radius:21px;
+    flex-direction:row; justify-content:flex-start;
+    background:linear-gradient(125deg,color-mix(in srgb,var(--accent) 30%,#151022),#151022ed);
+    border:1px solid #ffffff38; box-shadow:0 6px 14px #07051d50;
+  }
+  .app-widget .tile-icon-wrap { width:58px; height:58px; flex:none }
+  .app-widget .icon-box:not(.stock) svg { max-width:40px; max-height:40px }
+  .app-widget .tile-icon-wrap, .app-widget .icon-box, .app-widget .icon-box::before { border-radius:15px }
+  .tile.app-widget.focused .tile-icon-wrap { box-shadow:none }
+  .app-widget .focus-brackets { display:none !important }
+  .widget-copy { min-width:0; flex:1; text-align:left; }
+  .widget-copy strong, .widget-copy span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .widget-copy strong { font-size:19px; color:white; font-weight:800 }
+  .widget-copy span { margin-top:5px; font-size:16px; color:#eee9ff }
+  .grid-wrap { display:contents }
+  .home-layout {
     flex: 1;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0,1fr));
+    grid-template-rows: repeat(6, minmax(0,1fr));
     gap: 4px 8px;
     padding: 6px 2px 4px;
     align-items: center;
@@ -287,19 +335,19 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 15px;
   }
   .tile-icon-wrap {
     position: relative;
-    width: 96px;
-    height: 96px;
-    border-radius: 24px;
+    width: 80px;
+    height: 80px;
+    border-radius: 20px;
     transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease;
   }
   .icon-box {
     width: 100%;
     height: 100%;
-    border-radius: 24px;
+    border-radius: 20px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -319,7 +367,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    border-radius: 24px;
+    border-radius: 20px;
     box-shadow:
       inset 0 1.5px 1.5px rgba(255, 255, 255, 0.42),
       inset 0 -8px 16px rgba(10, 4, 20, 0.38);
@@ -363,7 +411,7 @@
 
   /* High-Contrast Rockstar Focus Reticle */
   .tile.focused .tile-icon-wrap {
-    transform: scale(1.10);
+    transform: none;
     box-shadow:
       0 0 0 3.5px #ffffff,
       0 0 0 7px rgba(255, 46, 147, 0.85),
@@ -390,10 +438,12 @@
   .focus-brackets i:nth-child(4) { bottom: 0; right: 0; border-bottom-width: 3.5px; border-right-width: 3.5px; }
 
   .tile-name {
+    padding: 1px 4px 2px;
+    border-bottom: 2.5px solid transparent;
     font-size: 18px;
     font-weight: 800;
     color: rgba(255, 255, 255, 0.94);
-    max-width: 146px;
+    max-width: 110px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -403,9 +453,8 @@
   .tile.focused .tile-name {
     color: #ffffff;
     background: rgba(8, 6, 16, 0.82);
-    padding: 1px 10px 2px;
     border-radius: 5px;
-    border-bottom: 2.5px solid var(--vice-gold);
+    border-bottom-color: var(--vice-gold);
   }
 
   .live-dot {
@@ -548,6 +597,7 @@
     border-bottom: 3px solid var(--vice-pink);
     flex-shrink: 0;
   }
+  #d-hint-bar .hint-item { font-size: 15px; gap: 4px; }
   .hint-item {
     display: flex;
     align-items: center;
@@ -827,6 +877,8 @@
   }
 
   .track-list {
+    --track-height: 48px;
+    min-height: 0;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -834,11 +886,13 @@
     overflow: hidden;
     margin-bottom: 12px;
   }
+  .track-list.full .track-row { flex: 1; }
   .track-row {
+    min-height: var(--track-height);
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 13px 16px;
+    padding: 0 16px;
     border-radius: 6px;
     background: rgba(8, 8, 14, 0.78);
     border-left: 5px solid transparent;
@@ -1124,10 +1178,20 @@
     <div class="hero-focus-name" id="d-focus-name"></div>
   </div>
 
+  <div class="home-layout">
+  <div class="reminders" id="d-reminders" hidden>
+    <svg viewBox="0 0 48 48" width="47" height="47" aria-hidden="true">
+      <defs><linearGradient id="petal" x2="1" y2="1"><stop stop-color="#45c4ee"/><stop offset=".54" stop-color="#9567d7"/><stop offset="1" stop-color="#ff689c"/></linearGradient></defs>
+      <circle cx="24" cy="24" r="24" fill="url(#petal)"/>
+      <g fill="white"><ellipse id="leaf" cx="24" cy="13.5" rx="3" ry="7.8"/>
+        <use href="#leaf" transform="rotate(60 24 24)"/><use href="#leaf" transform="rotate(120 24 24)"/>
+        <use href="#leaf" transform="rotate(180 24 24)"/><use href="#leaf" transform="rotate(240 24 24)"/>
+        <use href="#leaf" transform="rotate(300 24 24)"/></g>
+    </svg>
+    <div class="rem-copy"><strong id="d-rem-title"></strong><small id="d-rem-sub"></small><div id="d-rem-lines"></div></div><i class="arrow"></i>
+  </div>
   <div class="grid-wrap" id="d-grid"></div>
-  <div class="page-dots" id="d-dots"></div>
-
-  <div class="mini-music">
+  <div class="mini-music" id="d-player">
     <div class="vinyl-mini" id="d-vinyl"></div>
     <div class="mini-info">
       <div class="mini-title" id="d-m-title">音乐待机</div>
@@ -1136,11 +1200,13 @@
     <div class="mini-eq" id="d-eq"><span></span><span></span><span></span><span></span></div>
   </div>
 
+  </div>
+  <div class="page-dots" id="d-dots"></div>
   <div class="hint-bar" id="d-hint-bar">
     <div class="hint-item"><span class="btn-glyph btn-a">A</span>打开</div>
     <div class="hint-item"><span class="btn-glyph btn-x">X</span>播停</div>
     <div class="hint-item"><span class="btn-glyph btn-y">Y</span>切歌</div>
-    <div class="hint-item"><span class="btn-glyph btn-cap">R3</span>退出</div>
+    <div class="hint-item"><span class="btn-glyph btn-cap">R3</span>原生</div>
   </div>
 </div>
 
@@ -1258,7 +1324,7 @@
   </div>
 
   <div class="hint-bar">
-    <div class="hint-item" id="l-hint"><span class="btn-glyph btn-cap">R3/H</span>长按强制返回桌面</div>
+    <div class="hint-item" id="l-hint"><span class="btn-glyph btn-cap">R3/C</span>长按强制返回桌面</div>
   </div>
 </div>
 
@@ -1267,7 +1333,7 @@
   <div class="hold-card" id="ov-hold">
     <div class="hold-head">
       <div class="hold-label" id="ov-hold-label">
-        <span class="btn-glyph btn-b">B</span>按住返回桌面
+        <span class="btn-glyph btn-cap">R3</span>按住返回桌面
       </div>
       <div class="hold-pct" id="ov-hold-pct">0%</div>
     </div>
@@ -1281,7 +1347,7 @@
 
 <script>
 (() => {
-  const PAGE_SIZE = 12;
+
   const $ = (id) => document.getElementById(id);
   const MUSIC_SVG = `<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="18" stroke="#fff" stroke-width="3" opacity="0.35"/><circle cx="24" cy="24" r="6" fill="#fff"/><path d="M24 10v14" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/><path d="M24 10l11 3v6l-11-3" fill="#fff"/></svg>`;
   const SETTINGS_SVG = `<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="7" stroke="#fff" stroke-width="3.2"/><path d="M24 8v5M24 35v5M8 24h5M35 24h5M12.7 12.7l3.5 3.5M31.8 31.8l3.5 3.5M35.3 12.7l-3.5 3.5M16.2 31.8l-3.5 3.5" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg>`;
@@ -1294,6 +1360,8 @@
       musicIdle: '音乐待机',
       playing: '正在播放',
       noLocalMusic: '未找到本地音乐',
+      chooseMusic: '请在管理器选择音乐文件夹',
+      rescan: '扫描',
       noLyrics: '暂无歌词',
       tabPlayer: '播放器',
       tabSettings: '设置',
@@ -1311,7 +1379,9 @@
       hintOpen: '打开',
       hintPlayPause: '播停',
       hintNext: '切歌',
-      hintExit: '退出',
+      hintExit: '原生',
+      hintPages: '翻页',
+      hintClose: '收起',
       hintPlay: '播放',
       hintBack: '返回',
       hintBackList: '返回列表',
@@ -1377,6 +1447,8 @@
       musicIdle: 'Music Idle',
       playing: 'Now Playing',
       noLocalMusic: 'No Local Tracks Found',
+      chooseMusic: 'Choose a folder in Manager',
+      rescan: 'Scan',
       noLyrics: 'No Lyrics',
       tabPlayer: 'Player',
       tabSettings: 'Settings',
@@ -1394,7 +1466,9 @@
       hintOpen: 'Open',
       hintPlayPause: 'Play/Pause',
       hintNext: 'Next',
-      hintExit: 'Exit',
+      hintExit: 'Native',
+      hintPages: 'Page',
+      hintClose: 'Close',
       hintPlay: 'Play',
       hintBack: 'Back',
       hintBackList: 'Back',
@@ -1525,21 +1599,124 @@
     container.appendChild(g);
   }
 
+  // Each glyph has a 96-unit canvas. The common shell supplies the squircle and rim.
+  function nativeIcon(box, id) {
+    const ring = (x,y,r,c) => '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>';
+    const spoke = (n, draw) => Array.from({length:n}, (_,i) =>
+      '<g transform="rotate('+(360*i/n)+' 48 48)">'+draw(i)+'</g>').join('');
+    const ink = '#101730';
+    let top, bottom, art;
+    switch (id) {
+      case 'de4c1007':
+        top='#51cbff'; bottom='#1671e2';
+        art='<path d="M48 18C30 18 16 30 16 46S30 74 48 74c5 0 9-1 13-2l15 7-4-14c5-5 8-11 8-19C80 30 66 18 48 18Z" fill="none" stroke="white" stroke-width="6"/>'+[32,48,64].map(x=>ring(x,46,5,'white')).join('');
+        break;
+      case 'bb08193c':
+        top='#66ffe9'; bottom='#00bdac';
+        art='<g fill="#071827"><path d="M18 44l7-18q2-5 9-5h28q7 0 9 5l7 18 4 6v19h-6v7H65v-7H31v7H20v-7h-6V50z"/><path d="M11 36h11v7H11zm63 0h11v7H74z"/></g><path fill="#50eee1" d="M26 42l6-14h32l6 14zM20 51l15 3v5H20zm56 0-15 3v5h15zM37 63l3-5h16l3 5z"/>';
+        break;
+      case 'c703db5f':
+        top='#22233c'; bottom='#070717';
+        art='<path d="M25 70V47a24 24 0 0 1 47-6" stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round"/>'+ring(49,64,10,'#ff477e');break;
+      case 'daaf4950':
+        top='#71eb78'; bottom='#08ae4a';
+        art='<path fill="white" d="M23 22q6-6 12-1l9 15q1 4-4 8l-3 3q4 9 13 13l6-6q3-3 7-1l14 9q4 5-3 12-9 10-27 0-16-9-25-25-9-18 1-27Z"/>';break;
+      case '25584db6':
+        top='#536078'; bottom='#161b2a';
+        art='<path fill="white" d="M16 34q0-6 6-6h10l5-8h22l5 8h10q6 0 6 6v34q0 6-6 6H22q-6 0-6-6z"/>'+ring(48,50,19,ink)+ring(48,50,14,'#4189b8')+ring(48,50,10,ink)+ring(43,45,3,'white')+ring(70,36,3,ink);break;
+      case '0c727881':
+        top='#bc62ff'; bottom='#5d20c6';
+        art='<path fill="white" fill-rule="evenodd" d="M26 18h12v11h8v-8h7v8h8v6q-11-1-15 12 8-8 18-4 13 6 8 20-4 12-21 12h-4v6h-7v-6H27v-7h8V37h-9zm20 42c-1 12 15 9 17 0s-15-10-17 0Z"/><path stroke="white" stroke-width="4" d="M21 49h21M21 57h21"/>';break;
+      case '00945ad8':
+        top='#212344'; bottom='#0e1132';
+        art=['#f467df','#6a81ff','#3edce6'].map((c,i)=>'<rect x="'+[15,28,15][i]+'" y="'+(21+i*21)+'" width="54" height="13" rx="6.5" fill="'+c+'"/>'+ring([79,17,79][i],27.5+i*21,5,c)).join('');break;
+      case '1a7e17bc':
+        top='#fff'; bottom='#e4edfa';
+        art=spoke(6,i=>'<path d="M19 33Q28 13 52 16L39 38H17Z" fill="'+['#e94160','#9c51c7','#387def','#12bd93','#ffc536','#ff7730'][i]+'"/>');break;
+      case '590c3b27':
+        top='#ffc62f'; bottom='#ff680d';
+        art='<g fill="none" stroke="white" stroke-width="5" stroke-linejoin="round"><path d="M19 35h58v42H19zM23 26h50M28 17h40"/></g><path fill="white" d="M48 68L33 54C25 43 41 37 48 47 55 37 71 43 63 54Z"/>';break;
+      case '6eaf6b7d':
+        top='#ff595e'; bottom='#c7062e';
+        art='<g transform="rotate(-16 48 48)" fill="none" stroke="white" stroke-width="5"><path d="M23 19h45v54H23zM76 30v43h-8M31 31h29M31 42h12v12H31zM49 42h11M49 53h11M31 63h29"/></g>';break;
+      case '5e18de2b':
+        top='#327ff6'; bottom='#56d5ff';
+        art=ring(36,36,19,'#ffce32')+'<path fill="white" d="M29 72a14 14 0 0 1-1-28 20 20 0 0 1 38 4 12 12 0 0 1 2 24Z"/>';break;
+      case '67158214':
+        top='#48223e'; bottom='#1e0c28';
+        art='<path fill="none" stroke="#ff75a2" stroke-width="5" stroke-linejoin="round" d="M19 75V40l29-23 29 23v35H63V46L48 34 33 46v29Z"/>';break;
+      case 'c55f9698':
+        top='#46cbea'; bottom='#d54fa8';
+        art=spoke(6,()=>'<ellipse cx="48" cy="29" rx="6" ry="15" fill="white"/>');break;
+      case 'a4feb6f7':
+        top='#aeb5c3'; bottom='#566478';
+        art=spoke(8,()=>'<rect x="42" y="14" width="12" height="19" rx="2" fill="white"/>')+ring(48,48,26,'white')+ring(48,48,14,'#758093');break;
+      default:
+        top='#719ad9';bottom='#283d89';
+        art=spoke(4,()=>'<rect x="19" y="19" width="25" height="25" rx="7" fill="white"/>');
+    }
+    box.classList.add('stock');
+    box.style.background='linear-gradient(155deg,'+top+','+bottom+')';
+    box.innerHTML='<svg viewBox="0 0 96 96" aria-hidden="true">'+art+'</svg>';
+  }
+
+  let lastPreviewKey = null;
+  function trackLabel(track) {
+    const title = (track.title || track.current_title || track.name || '').trim();
+    const artist = (track.artist || '').trim();
+    return title && artist && !title.endsWith(' - ' + artist)
+      ? title + ' - ' + artist : title || artist;
+  }
+
   function renderDesktop(st) {
     $('d-clock').textContent = st.clock || '12:00';
 
     const tiles = Array.isArray(st.tiles) ? st.tiles : [];
     const focus = Math.max(0, Math.min(tiles.length - 1, Number(st.focus || 0)));
-    const totalPages = Math.max(1, Math.ceil(tiles.length / PAGE_SIZE));
-    const page = Math.floor(focus / PAGE_SIZE);
-    const slice = tiles.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-
-    const focusedTile = tiles[focus];
+    const totalPages = st.total_pages;
+    const page = st.page;
+    const start = tiles.findIndex(t => t.cell.page === page);
+    const slice = tiles.filter(t => t.cell.page === page);
+    const widget = $('d-reminders');
+    const isReminder = t => t?.id === 'system:native:ffffffff';
+    const remActive = isReminder(tiles[focus]);
+    widget.hidden = !slice.some(isReminder);
+    widget.classList.toggle('focused', remActive);
+    $('d-player').classList.toggle('focused', Boolean(tiles[focus]?.is_music));
+    const en = st.locale === 'en-US';
+    $('d-rem-title').textContent = en ? 'Recent reminders' : '最近提醒';
+    $('d-rem-sub').textContent = remActive ? (en ? 'Confirm to view' : '按确认查看') : (en ? 'View in-game notifications' : '查看游戏通知');
+    const previews = (st.recent_reminders || []).slice(0, 2);
+    for (const tile of tiles) {
+      if (previews.length === 2) break;
+      if (tile.id.startsWith('system:native:') && tile.badge_count > 0) {
+        previews.push({source:tile.name, text:en ? 'Unread activity' : '有未读动态'});
+      }
+    }
+    const lines = $('d-rem-lines');
+    const previewKey = JSON.stringify(previews);
+    if (previewKey !== lastPreviewKey) {
+      lastPreviewKey = previewKey;
+      $('d-rem-sub').hidden = previews.length !== 0;
+      lines.replaceChildren(...previews.map(item => {
+        const row = document.createElement('div');
+        row.className = 'rem-line';
+        const source = document.createElement('span');
+        source.className = 'source';
+        source.textContent = item.source;
+        const message = document.createElement('span');
+        message.className = 'message';
+        message.textContent = item.text;
+        row.append(source, message);
+        return row;
+      }));
+    }
+    const focusedTile = remActive ? null : tiles[focus];
     $('d-focus-name').textContent = focusedTile ? (focusedTile.name || focusedTile.id) : '';
 
     // Rebuild grid DOM only when page or tile metadata changes (zero icon flicker on focus/lyric ticks)
-    const gridKey = page + '|' + totalPages + '|' + slice.map((t) =>
-      [t.id, t.name, t.accent, t.has_icon ? 1 : 0, t.connected ? 1 : 0, t.badge_count || 0, t.is_music ? 1 : 0, t.is_settings ? 1 : 0].join(':')
+    const gridKey = page + '|' + start + '|' + totalPages + '|' + slice.map((t) =>
+      [t.id, t.name, t.subtitle, t.cell.row, t.cell.col, t.cell.span, t.accent, t.has_icon ? 1 : 0, t.connected ? 1 : 0, t.badge_count || 0, t.is_music ? 1 : 0, t.is_settings ? 1 : 0].join(':')
     ).join(';');
 
     const grid = $('d-grid');
@@ -1547,10 +1724,14 @@
       lastGridKey = gridKey;
       grid.innerHTML = '';
       slice.forEach((t, idx) => {
-        const globalIdx = page * PAGE_SIZE + idx;
+        if (t.is_music || isReminder(t)) return;
+        const globalIdx = start + idx;
         const el = document.createElement('div');
-        el.className = 'tile' + (globalIdx === focus ? ' focused' : '');
+        el.className = 'tile' + (!remActive && globalIdx === focus ? ' focused' : '');
         el.dataset.idx = String(globalIdx);
+        el.style.gridRow = String(t.cell.row + 1);
+        el.style.gridColumn = (t.cell.col + 1) + ' / span ' + t.cell.span;
+        el.classList.toggle('app-widget', t.cell.span > 1);
         el.style.setProperty('--accent', t.accent || '#ff2e93');
 
         const wrap = document.createElement('div');
@@ -1563,7 +1744,9 @@
 
         const iconBox = document.createElement('div');
         iconBox.className = 'icon-box' + (t.is_music ? ' is-music' : '') + (t.is_settings ? ' is-settings' : '');
-        if (t.has_icon) {
+        if (t.id.startsWith('system:native:')) {
+          nativeIcon(iconBox, t.id.slice(-8));
+        } else if (t.has_icon) {
           const img = document.createElement('img');
           img.src = '/api/apps/' + encodeURIComponent(t.id) + '/icon';
           img.onerror = () => makeFallbackGlyph(iconBox, t.is_music, t.is_settings, t.name || t.id);
@@ -1581,16 +1764,25 @@
         if (t.badge_count > 0) {
           const b = document.createElement('div');
           b.className = 'badge';
-          b.textContent = t.badge_count > 99 ? '99+' : String(t.badge_count);
+          if (t.id.startsWith('system:native:')) b.style.cssText = 'min-width:16px;width:16px;height:16px;padding:0';
+          else b.textContent = t.badge_count > 99 ? '99+' : String(t.badge_count);
           wrap.appendChild(b);
         }
         el.appendChild(wrap);
 
         const nm = document.createElement('div');
-        nm.className = 'tile-name';
-        nm.textContent = t.name || t.id;
+        if (t.cell.span > 1) {
+          nm.className = 'widget-copy';
+          const title = document.createElement('strong');
+          title.textContent = t.name || t.id;
+          const detail = document.createElement('span');
+          detail.textContent = t.subtitle || (en ? 'Open app' : '打开应用');
+          nm.append(title, detail);
+        } else {
+          nm.className = 'tile-name';
+          nm.textContent = t.name || t.id;
+        }
         el.appendChild(nm);
-
         grid.appendChild(el);
       });
 
@@ -1607,27 +1799,28 @@
       const children = grid.children;
       for (let i = 0; i < children.length; i += 1) {
         const child = children[i];
-        child.classList.toggle('focused', Number(child.dataset.idx) === focus);
+        child.classList.toggle('focused', !remActive && Number(child.dataset.idx) === focus);
       }
     }
 
     const t = dict(st);
     const g = glyphs(st);
     const m = st.music || {};
-    const trackTitle = (m.title || m.current_title || '').trim();
+    const trackTitle = trackLabel(m);
     const isPlaying = Boolean(m.playing ?? m.is_playing);
     $('d-m-title').textContent = trackTitle || t.musicIdle;
     const curLyric = Array.isArray(m.lyrics) && m.current_lyric_idx != null && m.lyrics[m.current_lyric_idx]
       ? m.lyrics[m.current_lyric_idx].text
-      : (isPlaying ? (m.artist || t.playing) : g.idleMusic);
-    $('d-m-lyric').textContent = curLyric;
+      : (isPlaying ? t.playing : g.idleMusic);
+    const hasTracks = Boolean(m.track_count || m.tracks?.length || trackTitle);
+    $('d-m-lyric').textContent = hasTracks ? curLyric : (m.folder ? t.noLocalMusic : t.chooseMusic);
     $('d-vinyl').classList.toggle('spinning', isPlaying);
     $('d-eq').classList.toggle('playing', isPlaying);
     $('d-st-music').classList.toggle('playing', isPlaying);
     $('d-hint-bar').innerHTML =
       '<div class="hint-item">' + g.a + t.hintOpen + '</div>' +
-      '<div class="hint-item">' + g.x + t.hintPlayPause + '</div>' +
-      '<div class="hint-item">' + g.y + t.hintNext + '</div>' +
+      (totalPages > 1 || hasTracks ? '<div class="hint-item">' + (totalPages > 1 ? g.lbrb + t.hintPages : g.x + t.hintPlayPause) + '</div>' : '') +
+      '<div class="hint-item">' + g.b + t.hintClose + '</div>' +
       '<div class="hint-item">' + g.toggle + t.hintExit + '</div>';
   }
 
@@ -1659,6 +1852,10 @@
         '<div class="hint-item">' + g.lbrb + t.hintTab + '</div>' +
         '<div class="hint-item">' + g.b + t.hintBack + '</div>';
       const sFocus = Number(st.music_settings_focus ?? 0);
+      if (sFocus === 3) hintBar.innerHTML =
+        '<div class="hint-item">' + g.a + t.rescan + '</div>' +
+        '<div class="hint-item">' + g.lbrb + t.hintTab + '</div>' +
+        '<div class="hint-item">' + g.b + t.hintBack + '</div>';
       const rows = $('m-settings-list').children;
       for (let i = 0; i < rows.length; i += 1) {
         rows[i].classList.toggle('focused', i === sFocus);
@@ -1682,12 +1879,16 @@
       '<div class="hint-item">' + g.lr + t.hintNext + '</div>' +
       '<div class="hint-item">' + g.b + t.hintBack + '</div>';
 
-    const trackTitle = (m.title || m.current_title || '').trim();
+    const trackTitle = trackLabel(m);
     const isPlaying = Boolean(m.playing ?? m.is_playing);
     $('m-title').textContent = trackTitle || t.noLocalMusic;
     $('m-vinyl').classList.toggle('spinning', isPlaying);
 
     const tracks = Array.isArray(m.tracks) ? m.tracks : [];
+    const emptyLibrary = !(m.track_count || tracks.length || trackTitle);
+    if (emptyLibrary) hintBar.innerHTML =
+      '<div class="hint-item">' + g.lbrb + t.hintTab + '</div>' +
+      '<div class="hint-item">' + g.b + t.hintBack + '</div>';
     $('m-elapsed').textContent = fmtTime(m.elapsed_secs);
     $('m-dur').textContent = fmtTime(m.duration_secs);
     const pct = (m.duration_secs && m.duration_secs > 0)
@@ -1701,7 +1902,7 @@
     if (!lyrics.length) {
       const empty = document.createElement('div');
       empty.className = 'lyric-line';
-      empty.textContent = t.noLyrics;
+      empty.textContent = emptyLibrary ? t.chooseMusic : t.noLyrics;
       lyricsBox.appendChild(empty);
     } else {
       const cur = m.current_lyric_idx ?? 0;
@@ -1719,15 +1920,19 @@
     listBox.innerHTML = '';
     const focus = Math.max(0, Math.min(tracks.length - 1, Number(m.focus_idx ?? m.focused_idx ?? 0)));
     const playingIdx = m.playing_idx ?? m.current_idx;
-    const winSize = 5;
-    const winStart = Math.max(0, Math.min(Math.max(0, tracks.length - winSize), focus - 2));
+    const style = getComputedStyle(listBox);
+    const gap = parseFloat(style.rowGap);
+    const minRow = parseFloat(style.getPropertyValue('--track-height'));
+    const winSize = Math.max(1, Math.floor((listBox.clientHeight + gap) / (minRow + gap)));
+    listBox.classList.toggle('full', tracks.length >= winSize);
+    const winStart = Math.max(0, Math.min(tracks.length - winSize, focus - Math.floor(winSize / 2)));
     const winEnd = Math.min(tracks.length, winStart + winSize);
     for (let i = winStart; i < winEnd; i += 1) {
       const row = document.createElement('div');
       row.className = 'track-row' + (i === focus ? ' focused' : '') + (i === playingIdx ? ' playing' : '');
       const idxText = i === playingIdx ? '▶' : String(i + 1).padStart(2, '0');
       row.innerHTML = '<span class="track-idx">' + idxText + '</span><span class="track-name"></span>';
-      row.querySelector('.track-name').textContent = tracks[i].title || tracks[i].name || '';
+      row.querySelector('.track-name').textContent = trackLabel(tracks[i]);
       listBox.appendChild(row);
     }
   }

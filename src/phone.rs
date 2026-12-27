@@ -35,11 +35,13 @@ use crate::frame_pipe::FramePipeCoordinator;
 use crate::input::{InputAction, InputMode, InputPoller, KeyPhase};
 use crate::music::{MusicEngine, MusicSnapshot};
 
-pub const HOME_GRID_COLS: usize = 3;
-pub const HOME_GRID_ROWS: usize = 4;
-pub const HOME_PAGE_SIZE: usize = HOME_GRID_COLS * HOME_GRID_ROWS;
+pub const HOME_GRID_COLS: usize = 4;
+pub const HOME_GRID_ROWS: usize = 6;
+
 // Preserve an app through a missed RT observation. This never extends input ownership.
-const APP_SUSPEND_DELAY: Duration = Duration::from_millis(100);
+// Same deadline as the game's HIJACK_LEASE_MS and LPS1 input_acknowledged.
+// A stale sequence is not an explicit (0, 0) close.
+const DESKTOP_GAP: Duration = Duration::from_millis(300);
 const ACTIVE_APP_GAP: Duration = Duration::from_millis(650);
 const RT_STALL_TIMEOUT: Duration = Duration::from_millis(180);
 
@@ -86,7 +88,7 @@ impl NativePhone {
                 NativeVisibility::Closed
             }
             None | Some(0) => {
-                let delay = if app_active { ACTIVE_APP_GAP } else { APP_SUSPEND_DELAY };
+                let delay = if app_active { ACTIVE_APP_GAP } else { DESKTOP_GAP };
                 let since = *self.missing_since.get_or_insert(now);
                 if self.last_hit.is_some() && now.saturating_duration_since(since) < delay {
                     NativeVisibility::Missing
@@ -102,7 +104,7 @@ impl NativePhone {
                         let age = now.saturating_duration_since(at);
                         return if age < RT_STALL_TIMEOUT {
                             NativeVisibility::Open
-                        } else if app_active && age < ACTIVE_APP_GAP {
+                        } else if age < (if app_active { ACTIVE_APP_GAP } else { DESKTOP_GAP }) {
                             NativeVisibility::Missing
                         } else {
                             NativeVisibility::Closed
@@ -453,6 +455,45 @@ struct ActiveHudNotification {
     expires_at: Instant,
 }
 
+// Session-only previews. Never persist notification content or infer a
+// native reminder title from an application's unread indicator.
+#[derive(Debug, Serialize)]
+struct ReminderPreview {
+    source: String,
+    text: String,
+    #[serde(skip)]
+    key: Option<(String, String)>,
+}
+
+#[derive(Default)]
+struct RecentReminders {
+    profile: String,
+    rows: Vec<ReminderPreview>,
+}
+
+impl RecentReminders {
+    fn select_profile(&mut self, profile: &str) {
+        if self.profile != profile {
+            self.rows.clear();
+            self.profile = profile.to_owned();
+        }
+    }
+
+    fn push(&mut self, app: &str, source: &str, title: &str, body: &str, tag: Option<&str>) {
+        let clean = |s: &str| s.trim().chars().filter(|c| !c.is_control()).take(64).collect::<String>();
+        let text = clean(if title.trim().is_empty() { body } else { title });
+        if text.is_empty() { return; }
+        let source = clean(source);
+        let key = tag.filter(|t| !t.trim().is_empty()).map(|t| (clean(app), clean(t)));
+        self.rows.retain(|r| {
+            if key.is_some() { r.key != key }
+            else { r.key.is_some() || r.source != source || r.text != text }
+        });
+        self.rows.insert(0, ReminderPreview { source, text, key });
+        self.rows.truncate(2);
+    }
+}
+
 struct LiveApp {
     conn_id: u64,
     tx: UnboundedSender<PhoneToAppMessage>,
@@ -532,6 +573,7 @@ impl Default for PhoneRuntimeOptions {
 
 #[derive(Clone, Debug, Serialize)]
 struct OsTileDto {
+    cell: HomeCell,
     id: String,
     name: String,
     subtitle: String,
@@ -569,10 +611,12 @@ pub fn run_phone_loop(
             None
         }
     };
+    let mut recent = RecentReminders::default();
     let mut active_hud_notif: Option<ActiveHudNotification> = None;
     let mut last_hud_packet: Option<HudOverlayPacket> = None;
     let mut last_hud_sync = Instant::now() - Duration::from_secs(1);
     let mut last_hud_heartbeat = Instant::now() - Duration::from_secs(1);
+    let mut inbox = whatup::Inbox::default();
     let mut poller = InputPoller::new(opts.always_open, opts.watch_pid);
 
     let mut state = if opts.always_open {
@@ -592,6 +636,9 @@ pub fn run_phone_loop(
     let mut music_settings_focus: usize = 0;
     let mut settings_ui = SettingsUiState::default();
     let mut home_focus: usize = 0;
+    let mut home_column = 0;
+    let mut widget_text = HashMap::<String, String>::new();
+    let mut widget_profile = shared.snapshot_config().effective_active_profile();
     let mut active_app_id: Option<String> = None;
 
     let mut native_phone = NativePhone::default();
@@ -932,6 +979,16 @@ pub fn run_phone_loop(
                     AppToPhoneMessage::Toast { text, duration_ms } => {
                         show_toast(&mut toast, text, duration_ms.unwrap_or(1400));
                     }
+                    AppToPhoneMessage::Widget { text } => {
+                        if resolved_cache.iter().any(|a| a.id == app_id && a.enabled && a.widget_columns > 1) {
+                            let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                            if line.is_empty() {
+                                widget_text.remove(&app_id);
+                            } else {
+                                widget_text.insert(app_id, line.chars().take(96).collect());
+                            }
+                        }
+                    }
                     AppToPhoneMessage::Notification {
                         title,
                         body,
@@ -939,7 +996,7 @@ pub fn run_phone_loop(
                         priority,
                         duration_ms,
                         silent,
-                        tag: _tag,
+                        tag,
                     } => {
                         let is_fg = active_app_id.as_deref() == Some(app_id.as_str())
                             && state == PhoneState::AppActive;
@@ -971,6 +1028,8 @@ pub fn run_phone_loop(
                                 .as_deref()
                                 .map(HudPriority::from_str_lossy)
                                 .unwrap_or(HudPriority::Normal);
+                            recent.select_profile(&cfg_snap.effective_active_profile());
+                            recent.push(&app_id, &app_name, &title, &body, tag.as_deref());
                             active_hud_notif = Some(ActiveHudNotification {
                                 app_name,
                                 title: title.trim().to_string(),
@@ -1115,7 +1174,7 @@ pub fn run_phone_loop(
                     priority,
                     duration_ms,
                     accent,
-                    tag: _tag,
+                    tag,
                 } => {
                     let cfg_snap = shared.snapshot_config();
                     let effective_ms = duration_ms
@@ -1137,6 +1196,8 @@ pub fn run_phone_loop(
                         .filter(|&c| c != 0)
                         .or_else(|| resolved_entry.map(|e| parse_hex_rgb(&e.accent)).filter(|&c| c != 0))
                         .unwrap_or(0x00ff_2e93);
+                    recent.select_profile(&cfg_snap.effective_active_profile());
+                    recent.push(app_id.as_deref().unwrap_or(&source_name), &source_name, &title, &body, tag.as_deref());
                     active_hud_notif = Some(ActiveHudNotification {
                         app_name: source_name,
                         title: title.trim().to_string(),
@@ -1286,7 +1347,28 @@ pub fn run_phone_loop(
         let can_interact = opts.always_open
             || visibility.accepts_input(input_mode, frame_coord.input_acknowledged());
         let actions = poller.poll(input_mode, now, lpst_wheel_up, lpst_wheel_down, lpst_input_kind);
-        let actions = poller.route_actions(actions, can_interact);
+        if state==PhoneState::PhoneHome && view==HomeView::Desktop && !opts.always_open && inbox.due() {
+            let initial = inbox.rows.is_empty() && home_focus == 0;
+            let old=build_home_tiles(&resolved_cache,active_locale,&inbox.rows);
+            if inbox.update(opts.watch_pid) {
+                let new=build_home_tiles(&resolved_cache,active_locale,&inbox.rows);
+                // The first catalog arrives after the local-only layout. Do not
+                // follow its first placeholder onto a later page.
+                home_focus = if initial {
+                    new.iter().position(|t| t.cell.page == 0 && t.cell.row == 1).unwrap_or(0)
+                } else {
+                    old.get(home_focus).and_then(|t| new.iter().position(|n| n.id == t.id)).unwrap_or(0)
+                };
+            }
+        }
+        let inbox_busy = inbox.tick(opts.watch_pid,
+            state == PhoneState::PhoneHome && view == HomeView::Desktop && can_interact,
+            poller.confirm_held()).unwrap_or_else(|_| {
+                show_toast(&mut toast, tr(active_locale,
+                    "暂时无法打开原生应用，请稍后重试", "Native app unavailable. Try again shortly.").into(), 1800);
+                false
+            });
+        let actions = if inbox_busy { Vec::new() } else { poller.route_actions(actions, can_interact) };
         // Only loss of ownership or of the app session cancels held keys.
         for (id, app) in &mut live_apps {
             if !can_interact || active_app_id.as_ref() != Some(id) || state != PhoneState::AppActive {
@@ -1356,9 +1438,10 @@ pub fn run_phone_loop(
                         if phase == KeyPhase::Release {
                             continue;
                         }
-                        let tiles = build_home_tiles(&resolved_cache, active_locale);
+                        let tiles = build_home_tiles(&resolved_cache, active_locale, &inbox.rows);
                         match view {
                             HomeView::Desktop => {
+                                home_focus = home_focus.min(tiles.len() - 1);
                                 if from_wheel && !tiles.is_empty() {
                                     if key == LogicalKey::Up {
                                         home_focus = if home_focus == 0 { tiles.len() - 1 } else { home_focus - 1 };
@@ -1368,6 +1451,12 @@ pub fn run_phone_loop(
                                         continue;
                                     }
                                 }
+                                if let Some(id) = tiles.get(home_focus).filter(|_|key == LogicalKey::Confirm).and_then(|t|whatup::target(&t.id)) {
+                                    if phase == KeyPhase::Press && !opts.always_open {
+                                        inbox.arm(id);
+                                    }
+                                    continue;
+                                }
                                 let launched_id = handle_desktop_key(
                                     key,
                                     &opts.ctrl_pipe,
@@ -1375,6 +1464,7 @@ pub fn run_phone_loop(
                                     &resolved_cache,
                                     &tiles,
                                     &mut home_focus,
+                                    &mut home_column,
                                     &mut state,
                                     &mut view,
                                     &mut active_app_id,
@@ -1472,14 +1562,24 @@ pub fn run_phone_loop(
             PhoneState::PhoneHome => {
                 os_webview.set_capture_active(true);
                 if now.saturating_duration_since(last_ui_push) >= Duration::from_millis(50) {
-                    let tiles = build_home_tiles(&resolved_cache, active_locale);
+                    let mut tiles = build_home_tiles(&resolved_cache, active_locale, &inbox.rows);
                     if !tiles.is_empty() && home_focus >= tiles.len() {
                         home_focus = tiles.len() - 1;
                     }
-                    let total_pages = tiles.len().div_ceil(HOME_PAGE_SIZE).max(1);
-                    let page = home_focus / HOME_PAGE_SIZE;
+                    let page = tiles[home_focus].cell.page;
+                    let pages = tiles.last().unwrap().cell.page + 1;
                     let cfg = shared.snapshot_config();
                     let active_prof = cfg.effective_active_profile();
+                    recent.select_profile(&active_prof);
+                    if widget_profile != active_prof {
+                        widget_text.clear();
+                        widget_profile = active_prof.clone();
+                    }
+                    for tile in &mut tiles {
+                        if let Some(text) = widget_text.get(&tile.id) {
+                            tile.subtitle.clone_from(text);
+                        }
+                    }
                     let profile_sets = list_profile_sets(
                         &cfg.resolve_profiles_dir(&shared.config_path),
                         &active_prof,
@@ -1508,11 +1608,11 @@ pub fn run_phone_loop(
                         "game_locale": live_game_locale,
                         "clock": phone_clock_hhmm(status_sample.and_then(|s| s.game_minutes), opts.always_open),
                         "active_profile": active_prof,
+                        "recent_reminders": &recent.rows,
                         "tiles": tiles,
                         "focus": home_focus,
                         "page": page,
-                        "total_pages": total_pages,
-                        "page_size": HOME_PAGE_SIZE,
+                        "total_pages": pages,
                         "music": shared.music.snapshot(),
                         "music_tab": match music_tab {
                             MusicTab::Player => "player",
@@ -2063,6 +2163,7 @@ fn handle_desktop_key(
     resolved: &[ResolvedApp],
     tiles: &[OsTileDto],
     focus: &mut usize,
+    column: &mut usize,
     state: &mut PhoneState,
     view: &mut HomeView,
     active_app_id: &mut Option<String>,
@@ -2072,16 +2173,9 @@ fn handle_desktop_key(
     music: &MusicEngine,
     poller: &mut InputPoller,
 ) -> Option<String> {
-    let n = tiles.len();
     match key {
-        LogicalKey::Left
-        | LogicalKey::Right
-        | LogicalKey::Up
-        | LogicalKey::Down
-        | LogicalKey::Lb
-        | LogicalKey::Rb => {
-            *focus = step_home_focus(*focus, n, key);
-        }
+        LogicalKey::Left | LogicalKey::Right | LogicalKey::Up | LogicalKey::Down |
+        LogicalKey::Lb | LogicalKey::Rb => *focus = step_home_focus(tiles, *focus, key, column),
         LogicalKey::Confirm => {
             if let Some(tile) = tiles.get(*focus) {
                 if tile.is_music {
@@ -2898,24 +2992,39 @@ fn handle_settings_key(
     }
 }
 
-fn build_home_tiles(resolved: &[ResolvedApp], locale: &str) -> Vec<OsTileDto> {
-    let mut tiles = vec![OsTileDto {
-        id: "music".into(),
-        name: tr(locale, "音乐", "Music").into(),
-        subtitle: tr(locale, "本地后台播放", "Local Playback").into(),
-        accent: "#ff2e93".into(),
-        runtime: AppRuntime::Webapp,
-        has_icon: false,
-        connected: true,
-        is_music: true,
-        is_settings: false,
-        badge_count: 0,
-    }];
+#[path = "whatup.rs"]
+mod whatup;
+
+
+#[derive(Clone, Copy, Debug, Serialize)]
+struct HomeCell {
+    page: usize,
+    row: usize,
+    col: usize,
+    span: usize,
+}
+
+impl Default for HomeCell {
+    fn default() -> Self {
+        Self { page: 0, row: 0, col: 0, span: 1 }
+    }
+}
+
+fn build_home_tiles(resolved: &[ResolvedApp], locale: &str, native:&[u64]) -> Vec<OsTileDto> {
+    let mut tiles = Vec::new();
+    if !native.is_empty() {
+        let mut reminders = whatup::tile(whatup::REMINDERS as u64, locale);
+        reminders.cell.span = HOME_GRID_COLS;
+        tiles.push(reminders);
+    }
+    // The game publishes unlocked native apps in grid slot order.
+    tiles.extend(native.iter().map(|&row| whatup::tile(row, locale)));
     for a in resolved {
         if !a.enabled {
             continue;
         }
         tiles.push(OsTileDto {
+            cell: HomeCell { span: usize::from(a.widget_columns), ..Default::default() },
             id: a.id.clone(),
             name: a.name.clone(),
             subtitle: a.subtitle.clone(),
@@ -2929,6 +3038,7 @@ fn build_home_tiles(resolved: &[ResolvedApp], locale: &str) -> Vec<OsTileDto> {
         });
     }
     tiles.push(OsTileDto {
+        cell: HomeCell::default(),
         id: "settings".into(),
         name: tr(locale, "设置", "Settings").into(),
         subtitle: tr(locale, "Vice Phone 设置", "Vice Phone Settings").into(),
@@ -2940,105 +3050,81 @@ fn build_home_tiles(resolved: &[ResolvedApp], locale: &str) -> Vec<OsTileDto> {
         is_settings: true,
         badge_count: 0,
     });
-    tiles
+    layout_home(tiles, locale)
 }
 
-/// 3-column x 4-row multi-page Home grid navigation:
-/// - `Right` at right edge (`col == 2`) or last tile of page flips to next page same row col 0 (clamped) when `total_pages > 1`.
-/// - `Left` at left edge (`col == 0`) flips to previous page same row col 2 (clamped) when `total_pages > 1`.
-/// - `LB` / `RB` switch previous / next page directly preserving `(row, col)` (clamped).
-/// - `Up` / `Down` navigate vertically within the current page with wrap-around.
-pub fn step_home_focus(focus: usize, n: usize, key: LogicalKey) -> usize {
-    if n == 0 {
-        return 0;
+fn layout_home(tiles: Vec<OsTileDto>, locale: &str) -> Vec<OsTileDto> {
+    // Fill in manifest order. A wide widget never splits across rows.
+    let music = |page| OsTileDto {
+        cell: HomeCell { page, row: HOME_GRID_ROWS - 1, col: 0, span: HOME_GRID_COLS },
+        id: format!("system:music:{page}"),
+        name: tr(locale, "音乐", "Music").into(),
+        subtitle: String::new(),
+        accent: "#ff2e93".into(),
+        runtime: AppRuntime::Webapp,
+        has_icon: false, connected: true, is_music: true, is_settings: false, badge_count: 0,
+    };
+    let mut out = Vec::with_capacity(tiles.len() + 1);
+    let (mut page, mut row, mut col) = (0, 0, 0);
+    for mut tile in tiles {
+        let span = tile.cell.span;
+        if col + span > HOME_GRID_COLS {
+            row += 1;
+            col = 0;
+        }
+        if row == HOME_GRID_ROWS - 1 {
+            out.push(music(page));
+            page += 1;
+            row = 0;
+        }
+        tile.cell = HomeCell { page, row, col, span };
+        col += span;
+        out.push(tile);
     }
-    let focus = focus.min(n - 1);
-    let total_pages = n.div_ceil(HOME_PAGE_SIZE);
-    let page = focus / HOME_PAGE_SIZE;
-    let page_start = page * HOME_PAGE_SIZE;
-    let page_len = (n - page_start).min(HOME_PAGE_SIZE);
-    let local = focus - page_start;
-    let row = local / HOME_GRID_COLS;
-    let col = local % HOME_GRID_COLS;
+    out.push(music(page));
+    out
+}
 
+fn step_home_focus(tiles: &[OsTileDto], focus: usize, key: LogicalKey, column: &mut usize) -> usize {
+    use LogicalKey::*;
+    let c = tiles[focus].cell;
+    *column = (*column).clamp(c.col, c.col + c.span - 1);
+    let pages = tiles.last().unwrap().cell.page + 1;
+    let mut page = c.page;
+    let mut row = c.row;
+    let mut col = *column;
     match key {
-        LogicalKey::Right => {
-            if col + 1 < HOME_GRID_COLS && local + 1 < page_len {
-                focus + 1
-            } else if total_pages > 1 {
-                let next_page = (page + 1) % total_pages;
-                let next_start = next_page * HOME_PAGE_SIZE;
-                let next_len = (n - next_start).min(HOME_PAGE_SIZE);
-                let target_local = (row * HOME_GRID_COLS).min(next_len - 1);
-                next_start + target_local
-            } else {
-                (focus + 1) % n
+        Up | Down => {
+            let step = if key == Up { HOME_GRID_ROWS - 1 } else { 1 };
+            for _ in 0..HOME_GRID_ROWS {
+                row = (row + step) % HOME_GRID_ROWS;
+                if tiles.iter().any(|t| t.cell.page == page && t.cell.row == row) { break; }
             }
         }
-        LogicalKey::Left => {
-            if col > 0 {
-                focus - 1
-            } else if total_pages > 1 {
-                let prev_page = (page + total_pages - 1) % total_pages;
-                let prev_start = prev_page * HOME_PAGE_SIZE;
-                let prev_len = (n - prev_start).min(HOME_PAGE_SIZE);
-                let target_local = (row * HOME_GRID_COLS + (HOME_GRID_COLS - 1)).min(prev_len - 1);
-                prev_start + target_local
-            } else {
-                (focus + n - 1) % n
+        Left | Right => {
+            let right = key == Right;
+            let next = if right { focus.checked_add(1) } else { focus.checked_sub(1) };
+            if let Some(i) = next.filter(|&i| tiles.get(i).is_some_and(|t| t.cell.page == page && t.cell.row == row)) {
+                let dest = tiles[i].cell;
+                *column = if right { dest.col } else { dest.col + dest.span - 1 };
+                return i;
             }
+            page = (page + if right { 1 } else { pages - 1 }) % pages;
+            col = if right { 0 } else { HOME_GRID_COLS - 1 };
         }
-        LogicalKey::Down => {
-            if local + HOME_GRID_COLS < page_len {
-                page_start + local + HOME_GRID_COLS
-            } else if row == 0 && page_len > HOME_GRID_COLS {
-                page_start + page_len - 1
-            } else if page_len > HOME_GRID_COLS {
-                page_start + col
-            } else {
-                page_start + (local + 1) % page_len
-            }
-        }
-        LogicalKey::Up => {
-            if local >= HOME_GRID_COLS {
-                page_start + local - HOME_GRID_COLS
-            } else if page_len > HOME_GRID_COLS {
-                let mut bottom = local;
-                for r in 1..HOME_GRID_ROWS {
-                    let cand = r * HOME_GRID_COLS + col;
-                    if cand < page_len {
-                        bottom = cand;
-                    }
-                }
-                if bottom == local {
-                    page_start + page_len - 1
-                } else {
-                    page_start + bottom
-                }
-            } else {
-                page_start + (local + page_len - 1) % page_len
-            }
-        }
-        LogicalKey::Rb => {
-            if total_pages <= 1 {
-                return focus;
-            }
-            let next_page = (page + 1) % total_pages;
-            let next_start = next_page * HOME_PAGE_SIZE;
-            let next_len = (n - next_start).min(HOME_PAGE_SIZE);
-            next_start + local.min(next_len - 1)
-        }
-        LogicalKey::Lb => {
-            if total_pages <= 1 {
-                return focus;
-            }
-            let prev_page = (page + total_pages - 1) % total_pages;
-            let prev_start = prev_page * HOME_PAGE_SIZE;
-            let prev_len = (n - prev_start).min(HOME_PAGE_SIZE);
-            prev_start + local.min(prev_len - 1)
-        }
-        _ => focus,
+        Lb | Rb => page = (page + if key == Rb { 1 } else { pages - 1 }) % pages,
+        _ => return focus,
     }
+    // Keep the column when crossing a full-width widget. Clamp empty rows
+    // on a short last page to the nearest app rather than the music player.
+    let (idx, dest) = tiles.iter().enumerate().filter(|(_, t)| t.cell.page == page)
+        .min_by_key(|(_, t)| {
+            let d = t.cell;
+            (t.is_music != (row == HOME_GRID_ROWS - 1), row.abs_diff(d.row),
+             col.abs_diff(col.clamp(d.col, d.col + d.span - 1)))
+        }).unwrap();
+    *column = col.clamp(dest.cell.col, dest.cell.col + dest.cell.span - 1);
+    idx
 }
 
 fn phone_clock_hhmm(game_minutes: Option<u32>, standalone: bool) -> String {
@@ -3189,11 +3275,30 @@ mod tests {
         assert_eq!(tick(Some(0), 26), Missing);
         assert_eq!(tick(Some(2), 42), Open);
         assert_eq!(tick(Some(0), 58), Missing);
-        assert_eq!(tick(Some(0), 158), Closed);
+        assert_eq!(tick(Some(0), 168), Missing);
         assert_eq!(tick(Some(3), 180), Open);
-        assert_eq!(tick(Some(3), 361), Closed);
-        assert_eq!(tick(Some(3), 400), Closed);
-        assert_eq!(tick(None, 401), Closed);
+        assert_eq!(tick(Some(3), 361), Missing);
+        assert_eq!(tick(Some(3), 479), Missing);
+        assert_eq!(tick(Some(3), 480), Closed);
+        assert_eq!(tick(None, 481), Closed);
+    }
+
+    #[test]
+    fn desktop_stall_keeps_live_input_but_explicit_close_always_wins() {
+        use NativeVisibility::*;
+        for seq in [0, 7] {
+            let mut phone = NativePhone::default();
+            let start = Instant::now();
+            let mut sample = |pair, ms| phone.observe_status(Some(pair), start + Duration::from_millis(ms), false);
+            assert_eq!(sample((7, 100), 0), Open);
+            for ms in [15, 110, 180, 260, 299] {
+                let state = sample((seq, 100), ms);
+                assert!(state.accepts_input(InputMode::HubHome, true));
+                assert!(!state.accepts_input(InputMode::HubHome, false));
+            }
+            assert_eq!(sample((0, 0), 300), Closed);
+            assert_eq!(sample((8, 500), 301), Open);
+        }
     }
 
     #[test]
@@ -3216,31 +3321,79 @@ mod tests {
     }
 
     #[test]
-    fn home_grid_navigation_uses_three_by_four_multipage() {
-        assert_eq!(HOME_GRID_COLS, 3);
-        assert_eq!(HOME_GRID_ROWS, 4);
-        assert_eq!(HOME_PAGE_SIZE, 12);
+    fn recent_reminders_are_scoped_bounded_and_coalesced() {
+        let mut feed = RecentReminders::default();
+        feed.select_profile("one");
+        feed.push("a", "A", "first", "private body", Some("update"));
+        feed.push("b", "B", "", "second", None);
+        feed.push("a", "A", "updated", "private body", Some("update"));
+        assert_eq!(feed.rows.len(), 2);
+        assert_eq!(feed.rows[0].text, "updated");
+        assert_eq!(feed.rows[1].text, "second");
+        assert!(!serde_json::to_string(&feed.rows).unwrap().contains("private"));
+        feed.push("c", "C", "third", "", None);
+        feed.push("c", "C", "third", "", None);
+        assert_eq!(feed.rows[1].text, "updated");
+        feed.select_profile("two");
+        assert!(feed.rows.is_empty());
+    }
 
-        // Single page (6 tiles: 2 rows x 3 cols)
-        assert_eq!(step_home_focus(0, 6, LogicalKey::Right), 1);
-        assert_eq!(step_home_focus(0, 6, LogicalKey::Down), 3);
-        assert_eq!(step_home_focus(4, 6, LogicalKey::Up), 1);
-        assert_eq!(step_home_focus(0, 6, LogicalKey::Up), 3);
-        assert_eq!(step_home_focus(0, 3, LogicalKey::Down), 1);
-        assert_eq!(step_home_focus(2, 6, LogicalKey::Rb), 2);
-        assert_eq!(step_home_focus(2, 6, LogicalKey::Lb), 2);
+    #[test]
+    fn stock_apps_follow_grid_order_including_whatup_and_badges() {
+        let rows = [0xdaaf4950, (1_u64 << 32) | whatup::SMS_ID as u64, 0x12345678];
+        let tiles = build_home_tiles(&[], "en-US", &rows);
+        let ids: Vec<_> = tiles[1..4].iter().map(|t| whatup::target(&t.id).unwrap()).collect();
+        assert_eq!(ids, rows.map(|r| r as u32));
+        assert_eq!(tiles[2].badge_count, 1);
+        assert!(tiles[4].is_settings);
+    }
 
-        // Multi-page (15 tiles: Page 0 = [0..11], Page 1 = [12, 13, 14])
-        assert_eq!(step_home_focus(2, 15, LogicalKey::Right), 12); // col 2 row 0 -> next page col 0 row 0
-        assert_eq!(step_home_focus(5, 15, LogicalKey::Right), 14); // col 2 row 1 -> clamped to last tile on page 1
-        assert_eq!(step_home_focus(12, 15, LogicalKey::Left), 2);  // col 0 row 0 -> prev page col 2 row 0
-        assert_eq!(step_home_focus(14, 15, LogicalKey::Right), 0); // last page right edge wraps to page 0 row 0 col 0
-        assert_eq!(step_home_focus(1, 15, LogicalKey::Rb), 13);    // RB preserves (row=0, col=1)
-        assert_eq!(step_home_focus(4, 15, LogicalKey::Rb), 14);    // RB clamps to page 1 len
-        assert_eq!(step_home_focus(13, 15, LogicalKey::Lb), 1);    // LB preserves (row=0, col=1)
-        assert_eq!(step_home_focus(0, 15, LogicalKey::Lb), 12);    // LB wraps from page 0 to last page
-        assert_eq!(step_home_focus(1, 15, LogicalKey::Up), 10);    // Up wraps inside page 0 col 1
-        assert_eq!(step_home_focus(10, 15, LogicalKey::Down), 1);  // Down wraps inside page 0 col 1
+    #[test]
+    fn widget_grid_keeps_six_rows_and_remembers_return_column() {
+        use LogicalKey::*;
+        let rows: Vec<_> = (1..=36).collect();
+        let tiles = build_home_tiles(&[], "zh-CN", &rows);
+        assert_eq!(tiles[0].cell.span, 4);
+        assert_eq!(tiles[16].cell.row, 4);
+        assert!(tiles[17].is_music);
+        assert_eq!(tiles[18].cell.page, 1);
+        assert_eq!(tiles[37].cell.row, 4);
+        assert!(tiles[38].is_music);
+        assert_eq!(tiles[39].cell.page, 2);
+        let mut col = 0;
+        assert_eq!(step_home_focus(&tiles, 4, Up, &mut col), 0);
+        assert_eq!(step_home_focus(&tiles, 0, Down, &mut col), 4);
+        assert_eq!(step_home_focus(&tiles, 16, Down, &mut col), 17);
+        assert_eq!(step_home_focus(&tiles, 17, Up, &mut col), 16);
+        assert_eq!(step_home_focus(&tiles, 17, Rb, &mut col), 38);
+        for i in 0..tiles.len() {
+            for key in [Up, Down, Left, Right, Lb, Rb] {
+                assert!(step_home_focus(&tiles, i, key, &mut col) < tiles.len());
+            }
+        }
+    }
+
+    #[test]
+    fn widget_protocol_reads_example_and_update() {
+        let app: larp_phone_protocol::AppManifest = serde_json::from_str(
+            include_str!("../examples/static-notes/app.json")).unwrap();
+        assert_eq!(app.widget.unwrap().columns, 2);
+        let msg: AppToPhoneMessage = serde_json::from_str(
+            r#"{"type":"widget","text":"2 / 5"}"#).unwrap();
+        assert!(matches!(msg, AppToPhoneMessage::Widget { text } if text == "2 / 5"));
+    }
+
+    #[test]
+    fn wide_widgets_wrap_and_navigate_as_single_targets() {
+        let mut apps = vec![whatup::tile(1,"en-US"); 5];
+        apps[1].cell.span = 2;
+        apps[2].cell.span = 2;
+        apps[3].cell.span = 4;
+        let tiles = layout_home(apps, "en-US");
+        assert_eq!((tiles[2].cell.row, tiles[2].cell.col), (1,0));
+        assert_eq!(tiles[3].cell.row, 2);
+        assert_eq!(step_home_focus(&tiles, 1, LogicalKey::Down, &mut 1), 2);
+        assert_eq!(step_home_focus(&tiles, 2, LogicalKey::Down, &mut 1), 3);
     }
 
     #[cfg(windows)]

@@ -22,12 +22,7 @@ $meta = Get-Content -LiteralPath $MetaPath -Raw -Encoding UTF8 | ConvertFrom-Jso
 $targetRef = if ($Ref) { $Ref } elseif ($meta.ref) { $meta.ref } else { $meta.commit }
 
 if (-not $LarpDir) {
-    $siblingLarp = Join-Path $SrcParentDir "larp"
-    if (Test-Path (Join-Path $siblingLarp ".git")) {
-        $LarpDir = $siblingLarp
-    } else {
-        $LarpDir = Join-Path $HubRepoDir ".cache\larp"
-    }
+    $LarpDir = Join-Path $HubRepoDir (".cache/larp-" + [guid]::NewGuid().ToString("N"))
 }
 
 $env:GIT_TERMINAL_PROMPT = "0"
@@ -46,12 +41,9 @@ if (-not (Test-Path (Join-Path $LarpDir ".git"))) {
 Write-Host "[2/4] Checking out clean upstream baseline ($targetRef) and applying Vice Phone patches..."
 Push-Location $LarpDir
 try {
-    git reset --hard
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    foreach ($added in @($meta.added_files)) {
-        $dstRel = $added.dst -replace '/', '\'
-        $dstFull = Join-Path $LarpDir $dstRel
-        if (Test-Path -LiteralPath $dstFull) { Remove-Item -Force -LiteralPath $dstFull }
+    $dirty = git status --porcelain
+    if ($LASTEXITCODE -ne 0 -or $dirty) {
+        throw "Use a clean, dedicated Larp checkout. Existing changes were preserved. / 请使用独立干净的 Larp 目录，现有改动已保留。"
     }
     git checkout --detach $targetRef
     if ($LASTEXITCODE -ne 0) {
@@ -67,6 +59,7 @@ try {
     }
 
     $resolvedBase = (git rev-parse HEAD).Trim()
+    if ($targetRef -eq $meta.ref -and $resolvedBase -ne $meta.commit) { throw "Upstream tag mismatch / 上游标签与锁定提交不符" }
     $resolvedShort = $resolvedBase.Substring(0, 8)
     Write-Host "Upstream base resolved: $resolvedShort ($targetRef)"
 
@@ -104,14 +97,14 @@ try {
 
     if ($Test) {
         Write-Host "[3/4] Running Vice Phone unit tests inside larp-gpu & larp-hle..."
-        cargo test -p larp-gpu --lib -- phone_stream present_count_tests
+        cargo test --locked -p larp-gpu --lib -- phone_stream phone_home present_count_tests
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        cargo test -p larp-hle --lib -- phone_clock phone_hijack
+        cargo test --locked -p larp-hle --lib -- phone_ whatup
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
 
     Write-Host "[4/4] Building release larp.exe..."
-    cargo build --release -p larp
+    cargo build --locked --release -p larp
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     $builtExe = Join-Path $LarpDir "target\release\larp.exe"

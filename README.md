@@ -8,11 +8,14 @@
 
 ## English
 
-WebView2-unified in-game smartphone OS, native zero-console GUI Launcher (`Launcher.exe`), and **Vice Phone App** (`.lpa`) ecosystem for **GTA VI (`larp` & `VODKA`)**.
+**Desktop widgets** · The bottom row opens Music. Each app can replace its icon with a 2×1 or 4×1 widget by adding `"widget": {"columns": 2}` or `"widget": {"columns": 4}` to `app.json`. Call `window.larpPhoneApp.setWidget("2 / 5 done")` to update the status line. [Widget example](examples/static-notes/) · [Protocol](docs/widgets.md)
 
-When both backends are installed, the launcher defaults to VODKA and remembers an explicit choice of LarpCity. Each backend keeps its own saves and cache. Both share Vice Phone, its apps and input handling.
+**Native apps on LarpCity** · The Vice desktop lists the apps currently available on the in-game phone. WhatUp opens the inbox. On the first page, press Up from the first row of icons to focus the Reminders widget, then confirm to open the game's reminder panel. Down returns to the original icon. Other native shortcuts follow your installed apps and Vice settings. Use Q/E or LB/RB to switch pages. The game controls native screens. Back out to the phone home to return to Vice. Unavailable icons may change with the character or scene.
 
-- **Unified Leonida / GTA VI UI**: `Launcher.exe`, Phone OS (3×4 multi-page desktop, 2-Tab Music player with `.lrc`/embedded lyrics & loudness normalization, 3-Tab Settings), built-in Desktop Manager (`http://manager.larpphone.local/`), and native single-line in-game HUD Overlay (lyrics + App notifications, 6 anchors + pixel offset + scale).
+WebView2-unified in-game smartphone OS, native zero-console GUI Launcher (`Launcher.exe`), and **Vice Phone App** (`.lpa`) ecosystem for **GTA VI (LarpCity)**.
+
+
+- **Unified Leonida / GTA VI UI**: `Launcher.exe`, Phone OS (4×6 desktop with Reminders on page one and music on every page, 2-Tab Music player with `.lrc`/embedded lyrics & loudness normalization, 3-Tab Settings), built-in Desktop Manager (`http://manager.larpphone.local/`), and native single-line in-game HUD Overlay (lyrics + App notifications, 6 anchors + pixel offset + scale).
 - **Game clock**: Home, Music, Settings and the app loading screen follow the in-game time on game build 1.0.2.1. Standalone mode (`--always-open`) or an unavailable game clock uses Windows local time.
 - **Bilingual i18n (`zh-CN` / `en-US`)**: Automatically syncs live with `larp`'s F10 display language via `LPST (+48..64)` (falling back offline to `settings.ini` and Windows UI language), with manual override in Launcher, Manager, and Phone Settings. Passes `locale` to third-party apps via `i18n_v1` (`Welcome.locale`, `type: "locale"`, `window.larpPhoneApp.locale` / `onLocale`, `LARP_PHONE_LOCALE`).
 - **Web-First `.lpa` Runtime & Dual Named Pipes**: Permanent VirtualHost Secure Context (`http://<app_id>.larpphone.local/`), nested Windows Job Object supervision for optional managed backends, lock-free 3-slot triple-buffer `LPS1` SHM, and Dual Named Pipes (`\\.\pipe\LarpPhoneCtrl` NDJSON + `\\.\pipe\LarpPhoneFrame` `LPH1`/`LPF1`, zero WebSocket).
@@ -21,7 +24,7 @@ When both backends are installed, the launcher defaults to VODKA and remembers a
 
 | Binary / Invocation | Role |
 |---|---|
-| `Launcher.exe` | **Zero-Console WebView2 GUI Launcher**: game directory picker (`game_scarlett_master.exe`), Xbox Series S / X presets, Skip Intro & Auto Vice Phone toggles, 3-second click-to-cancel auto-launch countdown, one-click Desktop shortcut creation, Vice Phone Manager button, and bilingual `zh-CN` / `en-US` UI. |
+| `Launcher.exe` | **Zero-Console WebView2 GUI Launcher**: game directory picker (`game_scarlett_master.exe`), Xbox Series S / X presets, Skip Intro & Auto Vice Phone toggles, manual game launch, one-click Desktop shortcut creation, Vice Phone Manager button, and bilingual `zh-CN` / `en-US` UI. |
 | `larp-phone.exe [--config <path>] [--watch-pid <pid>] [--always-open]` | **Phone OS Host**: renders OS Home / Music / Settings / Toast UI via hidden WebView2 (`http://os.larpphone.local/os`), owns `LPS1` & `LPHD` SHM, observes `LPST` telemetry (wheel, input mode, live `larp` language), routes Gamepad + PC KBM/Mouse inputs, and serves Dual Named Pipes. |
 | `larp-phone.exe manager [--config <path>]` | **Built-in Desktop Manager Window**: dedicated WebView2 window on `http://manager.larpphone.local/` for App Store (`.lpa`), drag-and-drop install & reordering, custom `apps_dir` / music folder picker, Overlay tuning, Profiles, and App login windows. |
 | `larp-phone.exe webapp-host ...` | **Hidden WebApp Host**: hosts `http://<app_id>.larpphone.local/`, supervises optional managed local backend, injects frozen `window.larpPhoneApp` JS SDK (`inputMode`, `locale`, `keyHints`, `onInputMode`, `onLocale`), and streams `512×1024` BGRA8 frames over `LarpPhoneFrame`. |
@@ -56,24 +59,22 @@ While Vice Phone is active, **only** the phone bindings below are hijacked from 
 | Left / Right Shoulder (Tabs / GBA L & R) | `LB` / `RB` | `Q` / `E` / `Mouse4` / `Mouse5` | Yes (`lb` / `rb`) |
 
 ### Quick Start
-### Windows x64 downloads
+### Windows x64 · 1.0.0-rc.1
 
-[Website](https://bramblex.github.io/vice-phone/) · [VODKA release notes](https://github.com/bramblex/vice-phone/releases/tag/vodka-v0.9.1-v1.0.0-alpha.4) · [App catalog Alpha 2](https://github.com/bramblex/vice-phone-apps/releases/tag/v1.0.0-alpha.2)
+Local test candidate for LarpCity v1.4-rc.4 (794fb715), NVIDIA and game build 1.0.2.1. In-game acceptance is pending. Keep your existing installation separate. Manager numbers indicate enabled app order. Native icons and widgets determine the final layout. If an app upgrade is interrupted, close the app and retry the installation to recover the previous data. Keep the hidden .upgrade_* folder until recovery finishes.
 
-- [VODKA v0.9.1 · Alpha 4 ZIP](https://github.com/bramblex/vice-phone/releases/download/vodka-v0.9.1-v1.0.0-alpha.4/vice-phone-bundle-vodka-v0.9.1-v1.0.0-alpha.4.zip) · [SHA-256](https://github.com/bramblex/vice-phone/releases/download/vodka-v0.9.1-v1.0.0-alpha.4/vice-phone-bundle-vodka-v0.9.1-v1.0.0-alpha.4.sha256.txt)
-- [LarpCity v1.4-rc.3 · Alpha 3 ZIP](https://github.com/bramblex/vice-phone/releases/download/larp-v1.4-rc.3-v1.0.0-alpha.3/larp-phone-bundle-larp-v1.4-rc.3-v1.0.0-alpha.3.zip) · [SHA-256](https://github.com/bramblex/vice-phone/releases/download/larp-v1.4-rc.3-v1.0.0-alpha.3/larp-phone-bundle-larp-v1.4-rc.3-v1.0.0-alpha.3.sha256.txt)
+[Website](https://bramblex.github.io/vice-phone/) · [App catalog Alpha 2](https://github.com/bramblex/vice-phone-apps/releases/tag/v1.0.0-alpha.2)
 
-Alpha 4 ships for VODKA only. Extract each backend to its own empty folder and back up saves before upgrading. Run `Launcher.exe`, select your own game directory and start with Series S. Install apps in Manager.
 
-This build changes GPU command batching and input handling. The fix for input capture while lying in bed with no visible phone still needs in-game verification.
+Back up saves before upgrading. Extract the LarpCity bundle to an empty folder. Run `Launcher.exe`, select your game directory and start with Series S. Install apps in Manager.
 
-- **Build from Source** (patch-based, no `larp`/`VODKA` fork required; shares a single `phone_stream.rs` across both `larp-patch/` and `vodka-patch/`):
+
+- **Build from source** with `larp-patch/`
   ```powershell
-  # Build patched LarpCity (larp.exe) and/or VODKA (vodka.exe)
+  # Build patched LarpCity (larp.exe)
   .\larp-patch\apply-and-build.ps1 -Test
-  .\vodka-patch\apply-and-build.ps1 -Test
-  cargo test --workspace
-  cargo build --release --workspace
+  cargo test --locked --workspace
+  cargo build --locked --release --workspace
   .\target\release\Launcher.exe
   ```
 
@@ -81,11 +82,14 @@ This build changes GPU command batching and input handling. The fix for input ca
 
 ## 简体中文
 
-面向 **GTA VI (`larp` 与 `VODKA`)** 的统一 WebView2 游戏内手机系统、零黑框原生启动器（`Launcher.exe`）与 **Vice Phone App**（`.lpa`）应用生态。
+**桌面小组件** · 选中末行可打开音乐播放器。应用可在 `app.json` 中加入 `"widget": {"columns": 2}` 或 `"widget": {"columns": 4}`，用 2×1 或 4×1 组件替代原图标。调用 `window.larpPhoneApp.setWidget("已完成 2 / 5 项")` 更新状态行。[组件示例](examples/static-notes/) · [协议说明](docs/widgets.md)
 
-同时安装两个后端时，启动器默认使用 VODKA，也会记住你手动选择的 LarpCity。两个后端分别保留存档和缓存，共用 Vice Phone、应用和按键处理逻辑。
+**LarpCity 原生应用** · Vice 桌面会列出游戏手机当前可用的应用。WhatUp 直达短信列表，从第一页首排图标按上选中最近提醒小组件，确认打开游戏提醒面板，按下回到原图标。其他原生入口排在已安装应用和 Vice 设置之后。用 Q/E 或 LB/RB 翻页。原生页面由游戏控制，逐级返回到手机首页后恢复 Vice。可用图标会随角色或场景变化。
 
-- **三端统一 Leonida / GTA VI 视觉**：`Launcher.exe`、手机 OS（3×4 多页桌面、内置双 Tab 音乐与 `.lrc`/音频内嵌歌词及自适应响度均衡、3 Tab 系统设置）、独立桌面管理窗（`http://manager.larpphone.local/`）与 `larp` 原生单行胶囊 Overlay（歌词 + App 通知，6 锚点 + 像素偏移 + 缩放）。
+面向 **GTA VI (LarpCity)** 的统一 WebView2 游戏内手机系统、零黑框原生启动器（`Launcher.exe`）与 **Vice Phone App**（`.lpa`）应用生态。
+
+
+- **三端统一 Leonida / GTA VI 视觉**：`Launcher.exe`、手机 OS（4×6 多页桌面，首页首行显示最近提醒，每页末行固定音乐播放器、内置双 Tab 音乐与 `.lrc`/音频内嵌歌词及自适应响度均衡、3 Tab 系统设置）、独立桌面管理窗（`http://manager.larpphone.local/`）与 `larp` 原生单行胶囊 Overlay（歌词 + App 通知，6 锚点 + 像素偏移 + 缩放）。
 - **游戏时钟**：游戏版本 1.0.2.1 下，手机桌面、音乐、设置和应用加载页同步游戏内时间。独立运行（`--always-open`）或无法读取游戏时钟时显示 Windows 本地时间。
 - **中英双语 i18n（`zh-CN` / `en-US`）**：默认 `auto` 通过 `LPST (+48..64)` 实时同步 `larp` 游戏内 F10 菜单语言（离线自动回退 `settings.ini` 与 Windows 系统语言），亦可在启动器、管理窗与手机设置中手动切换；通过 `i18n_v1`（`Welcome.locale`、`type: "locale"`、`window.larpPhoneApp.locale` / `onLocale`、`LARP_PHONE_LOCALE`）向第三方 App 透传语言参数。
 - **Web 优先 `.lpa` 运行时与双命名管道**：固定安全域名 `http://<app_id>.larpphone.local/`、嵌套 Windows Job Object 托管本地后端、三槽无锁三缓冲 `LPS1` 共享内存与双 Named Pipe（`\\.\pipe\LarpPhoneCtrl` NDJSON + `\\.\pipe\LarpPhoneFrame` `LPH1`/`LPF1`，零 WebSocket）。
@@ -94,7 +98,7 @@ This build changes GPU command batching and input handling. The fix for input ca
 
 | 程序 / 调用方式 | 作用 |
 |---|---|
-| `Launcher.exe` | **原生 WebView2 零黑框启动器**：选择游戏目录（`game_scarlett_master.exe`）、Xbox Series S / X 预设、跳过开场与自动启动 Vice Phone 开关、3 秒倒计时自动启动（点击任意位置取消）、一键创建桌面图标、打开管理窗及中英双语切换。 |
+| `Launcher.exe` | **原生 WebView2 零黑框启动器**：选择游戏目录（`game_scarlett_master.exe`）、Xbox Series S / X 预设、跳过开场与自动启动 Vice Phone 开关、点击按钮启动游戏、一键创建桌面图标、打开管理窗及中英双语切换。 |
 | `larp-phone.exe [--config <path>] [--watch-pid <pid>] [--always-open]` | **手机 OS 宿主**：通过隐藏系统 WebView2 渲染桌面/音乐/设置/Toast，管理 `LPS1`/`LPHD` 共享内存，监听 `LPST`（滚轮、输入设备与游戏语言），负责手柄与 PC 键鼠路由及双 Named Pipe 服务。 |
 | `larp-phone.exe manager [--config <path>]` | **内置桌面管理窗**：原生 WebView2 窗口（不拉起外部 Chrome/Edge），支持商店一键安装、拖拽排序、自定义应用安装位置（`apps_dir`）与音乐目录、Overlay 实时调节与 App 独立登录窗。 |
 | `larp-phone.exe webapp-host ...` | **隔离 WebApp 宿主**：托管 `http://<app_id>.larpphone.local/` 与可选本地后端，自动注入冻结的 `window.larpPhoneApp` SDK 并通过 `LarpPhoneFrame` 推流。 |
@@ -115,24 +119,22 @@ This build changes GPU command batching and input handling. The fix for input ca
 | 左 / 右肩键（切页 / GBA L & R） | `LB` / `RB` | `Q` / `E` / `Mouse4` / `Mouse5` | 是（`lb` / `rb`） |
 
 ### 快速上手
-### Windows x64 下载
+### Windows x64 · 1.0.0-rc.1
 
-[官网](https://bramblex.github.io/vice-phone/) · [VODKA 发布说明](https://github.com/bramblex/vice-phone/releases/tag/vodka-v0.9.1-v1.0.0-alpha.4) · [应用商店 Alpha 2](https://github.com/bramblex/vice-phone-apps/releases/tag/v1.0.0-alpha.2)
+本地测试候选版适用于 LarpCity v1.4-rc.4（794fb715）、NVIDIA 显卡及游戏 1.0.2.1，尚待实机验收。请与原安装目录分开。管理器编号表示已启用应用的相对顺序，实际位置还取决于原生图标和组件。若升级中断，请先关闭应用，再重新安装该应用以恢复原数据。恢复前请保留隐藏的 .upgrade_* 目录。
 
-- [VODKA v0.9.1 · Alpha 4 ZIP](https://github.com/bramblex/vice-phone/releases/download/vodka-v0.9.1-v1.0.0-alpha.4/vice-phone-bundle-vodka-v0.9.1-v1.0.0-alpha.4.zip) · [SHA-256](https://github.com/bramblex/vice-phone/releases/download/vodka-v0.9.1-v1.0.0-alpha.4/vice-phone-bundle-vodka-v0.9.1-v1.0.0-alpha.4.sha256.txt)
-- [LarpCity v1.4-rc.3 · Alpha 3 ZIP](https://github.com/bramblex/vice-phone/releases/download/larp-v1.4-rc.3-v1.0.0-alpha.3/larp-phone-bundle-larp-v1.4-rc.3-v1.0.0-alpha.3.zip) · [SHA-256](https://github.com/bramblex/vice-phone/releases/download/larp-v1.4-rc.3-v1.0.0-alpha.3/larp-phone-bundle-larp-v1.4-rc.3-v1.0.0-alpha.3.sha256.txt)
+[官网](https://bramblex.github.io/vice-phone/) · [应用商店 Alpha 2](https://github.com/bramblex/vice-phone-apps/releases/tag/v1.0.0-alpha.2)
 
-Alpha 4 仅发布 VODKA。请将两个整合包解压到不同的空目录，升级前备份存档。双击 `Launcher.exe`，选择自备的游戏目录，建议先用 Series S。应用可在管理窗口安装。
 
-本版调整了 GPU 命令合并和按键接管逻辑。躺床时手机未显示却接管按键的问题仍待游戏内复测。
+升级前请备份存档，将 LarpCity 整合包解压到空目录。双击 `Launcher.exe`，选择自备的游戏目录，建议先用 Series S。应用可在管理窗口安装。
 
-- **源码编译**（基于 `larp-patch/` 与 `vodka-patch/`，共享同一份 `phone_stream.rs`，无需维护私有 fork）：
+
+- **源码编译**（使用 `larp-patch/`）
   ```powershell
-  # 按需编译补丁版 LarpCity (larp.exe) 与/或 VODKA (vodka.exe)
+  # 按需编译补丁版 LarpCity (larp.exe)
   .\larp-patch\apply-and-build.ps1 -Test
-  .\vodka-patch\apply-and-build.ps1 -Test
-  cargo test --workspace
-  cargo build --release --workspace
+  cargo test --locked --workspace
+  cargo build --locked --release --workspace
   .\target\release\Launcher.exe
   ```
 

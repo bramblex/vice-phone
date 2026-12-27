@@ -209,6 +209,9 @@
         postIpc({ type: 'audio_focus', action });
       }
     },
+    setWidget(text) {
+      postIpc({ type: 'widget', text: Array.from(String(text ?? '')).slice(0, 96).join('') });
+    },
     notify(opts) {
       if (!opts || typeof opts !== 'object') return;
       postIpc({

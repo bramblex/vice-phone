@@ -41,6 +41,9 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 use windows::core::Interface;
 
+#[path = "phone_home.rs"]
+mod phone_home;
+
 use crate::barriers::{
     ACCESS_COPY_DEST, LAYOUT_COMMON, LAYOUT_COPY_DEST, LAYOUT_GENERIC_READ, LAYOUT_RENDER_TARGET,
     LAYOUT_SHADER_RESOURCE, SYNC_ALL, SYNC_COPY, Texture,
@@ -95,7 +98,7 @@ const TRIPLE_BUFFER_SLOTS: usize = 3;
 const SLOT_NONE: u32 = u32::MAX;
 // Last-resort expiry if Present stops entirely. Every normal Present consumes one grant.
 const HIJACK_LEASE_MS: u64 = 300;
-const INPUT_HEARTBEAT_LIMIT: Duration = Duration::from_millis(200);
+const INPUT_HEARTBEAT_LIMIT: Duration = Duration::from_millis(HIJACK_LEASE_MS);
 // Set only at the title boundary. A late swap-chain callback cannot grant
 // input after a subsequent title frame without a native phone target.
 static PHONE_COPY_PENDING: AtomicBool = AtomicBool::new(false);
@@ -326,10 +329,27 @@ struct NativePhoneFrame {
     replaced: bool,
 }
 
+// Only the most recent desktop upload may be replayed. The ring is owned
+// by PhoneStreamState and cannot rotate while the stream mutex is held.
+struct DesktopUpload {
+    slot: usize,
+    at_ms: u64,
+    width: u32,
+    height: u32,
+    format: DXGI_FORMAT,
+    pitch: u32,
+}
+
+impl DesktopUpload {
+    fn matches(&self, now: u64, w: u32, h: u32, fmt: DXGI_FORMAT, pitch: u32) -> bool {
+        now.saturating_sub(self.at_ms) <= 300 && self.width == w && self.height == h
+            && self.format == fmt && self.pitch == pitch
+    }
+}
+
 struct PhoneStreamState {
     native_frame: Option<NativePhoneFrame>,
     native_open: bool,
-    gap_since: Option<u64>,
     config: Config,
     config_path: Option<PathBuf>,
     config_mtime: Option<(SystemTime, u64)>,
@@ -361,6 +381,8 @@ struct PhoneStreamState {
     // D3D12 upload ring
     upload_ring: Vec<UploadSlot>,
     upload_cursor: usize,
+    desktop_upload: Option<DesktopUpload>,
+    resume_desktop: bool,
 }
 
 impl Default for PhoneStreamState {
@@ -368,7 +390,6 @@ impl Default for PhoneStreamState {
         Self {
             native_frame: None,
             native_open: false,
-            gap_since: None,
             config: Config::default(),
             config_path: None,
             config_mtime: None,
@@ -390,6 +411,8 @@ impl Default for PhoneStreamState {
             test_frame_counter: 0,
             upload_ring: Vec::new(),
             upload_cursor: 0,
+            desktop_upload: None,
+            resume_desktop: false,
         }
     }
 }
@@ -421,7 +444,7 @@ pub(crate) fn on_present(accepted: bool) {
     let Some(state) = STATE.get() else { return };
     // Contention is not a handoff. Leave BOTH the existing lease and its ack
     // untouched; without an accepted present neither can be renewed.
-    let Ok(s) = state.try_lock() else { return };
+    let Ok(mut s) = state.try_lock() else { return };
     let visible = accepted && {
         use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsIconic, IsWindowVisible};
         let hwnd = windows::Win32::Foundation::HWND(crate::host::presentation_hwnd());
@@ -433,8 +456,23 @@ pub(crate) fn on_present(accepted: bool) {
     s.finish_present(visible, copied);
 }
 
+// Flush while still processing the title barrier. A deferred flush inside
+// draw setup could otherwise replace the PSO after the title bound it.
+pub(crate) fn needs_phone_pass(textures: &[Texture]) -> bool {
+    FAST_ACTIVE.load(Ordering::Relaxed) && textures.iter().any(|t| {
+        if t.resource.is_null() || t.layout[0] != LAYOUT_RENDER_TARGET || !is_readable_after_layout(t.layout[1]) {
+            return false;
+        }
+        // SAFETY: read.copies holds the texture through title_groups.
+        unsafe { ID3D12Resource::from_raw_borrowed(&t.resource) }.is_some_and(|res| {
+            let desc = unsafe { res.GetDesc() };
+            desc.Width == 512 && desc.Height == 1024
+        })
+    })
+}
+
 /// Called from `barriers::title_groups` immediately after recording a title barrier batch.
-pub(crate) fn after_title_barriers(list7: &ID3D12GraphicsCommandList7, textures: &[Texture], mut before_copy: impl FnMut()) {
+pub(crate) fn after_title_barriers(list: &crate::host::HostList, textures: &[Texture]) {
     let now = elapsed_ms();
     let last_check = LAST_CONFIG_CHECK_MS.load(Ordering::Relaxed);
     let need_reload = now == 0 || now.saturating_sub(last_check) >= RELOAD_INTERVAL_MS;
@@ -477,7 +515,8 @@ pub(crate) fn after_title_barriers(list7: &ID3D12GraphicsCommandList7, textures:
     let cfg = state.config.clone();
     // A bed or cutscene can continue drawing the phone offscreen.
     let interactive = larp_core::phone_context_active();
-    if cfg.mode == StreamMode::Shm && !interactive && !cfg.probe_log {
+    let handoff = !interactive && cfg.mode == StreamMode::Shm && state.desktop_upload.is_some();
+    if cfg.mode == StreamMode::Shm && !interactive && !handoff && !cfg.probe_log {
         return;
     }
 
@@ -515,12 +554,19 @@ pub(crate) fn after_title_barriers(list7: &ID3D12GraphicsCommandList7, textures:
             continue;
         }
 
-        let copied = (cfg.mode == StreamMode::Test || interactive) && cfg.mode != StreamMode::Off
+        // Cached pixels can hide the native grid during a transition. They
+        // never count as an interactive frame, even on the way back.
+        let cover = handoff;
+        let copied = (cfg.mode == StreamMode::Test || interactive || cover) && cfg.mode != StreamMode::Off
             && resolve_dst_format(desc.Format).is_some_and(|(fmt, kind)| {
-                state.inject_frame(list7, resource, &desc, *t, fmt, kind, &cfg, now, &mut before_copy)
+                state.inject_frame(list, resource, &desc, *t, fmt, kind, &cfg, now, cover)
             });
         if copied {
             state.matched_blits_since_log += 1;
+        }
+        if cover {
+            state.release_input();
+            continue;
         }
         let replaced = copied && cfg.mode == StreamMode::Shm && state.input_flags().is_some();
         state.native_frame = Some(NativePhoneFrame { width, height, format: format_raw, replaced });
@@ -595,6 +641,8 @@ impl PhoneStreamState {
                 self.last_heartbeat_ms = 0;
                 self.last_activity = None;
             }
+            self.desktop_upload = None;
+            self.resume_desktop = false;
             self.config = new_cfg;
             self.config_path = Some(path);
             self.config_mtime = Some(stamp);
@@ -604,7 +652,7 @@ impl PhoneStreamState {
     #[allow(clippy::too_many_arguments)]
     fn inject_frame(
         &mut self,
-        list7: &ID3D12GraphicsCommandList7,
+        list: &crate::host::HostList,
         dst_resource: &ID3D12Resource,
         dst_desc: &D3D12_RESOURCE_DESC,
         entry: Texture,
@@ -612,12 +660,13 @@ impl PhoneStreamState {
         dst_kind: DstFormatKind,
         cfg: &Config,
         now_ms: u64,
-        before_copy: &mut impl FnMut(),
+        cover: bool,
     ) -> bool {
         let Some(host) = crate::host::host() else {
             return false;
         };
 
+        let list7 = &list.list7;
         let dst_w = dst_desc.Width as u32;
         let dst_h = dst_desc.Height;
         if dst_w == 0 || dst_h == 0 {
@@ -648,97 +697,132 @@ impl PhoneStreamState {
             return false;
         }
 
-        // Pull / refresh frame source before touching GPU upload ring.
-        let active_shm = match cfg.mode {
-            StreamMode::Off => return false,
-            StreamMode::Shm => match self.poll_shm(cfg, now_ms) {
-                Some(f) => Some(f),
-                None => return false,
-            },
-            StreamMode::Test => {
-                self.test_frame_counter = self.test_frame_counter.wrapping_add(1);
-                None
+        // The writer may already have published idle. Reuse the last desktop
+        // upload read-only instead of polling SHM or reviving the input session.
+        let returning = !cover && self.resume_desktop && cfg.mode == StreamMode::Shm;
+        self.resume_desktop = cover;
+        let replay = cover || (returning && self.shm.as_ref()
+            .and_then(|m| read_shm_header(m.ptr, m.size)).is_some_and(|h| h.frame_seq == 0));
+        let slot_idx = if replay {
+            let Some(h) = self.shm.as_ref().and_then(|m| read_shm_header(m.ptr, m.size)) else {
+                self.desktop_upload = None;
+                return false;
+            };
+            self.observe_heartbeat(h.heartbeat_ms);
+            if h.flags & FLAG_HUB_READY == 0 || !self.last_activity.is_some_and(|t| t.elapsed() < INPUT_HEARTBEAT_LIMIT) {
+                self.desktop_upload = None;
+                return false;
             }
-        };
-
-        let Some(slot_idx) = self.acquire_upload_slot(&host.device, total_bytes) else {
-            if matches!(active_shm, Some(ActiveShmFrame::TriplePinned { .. })) {
-                self.release_triple_slot();
+            let Some(last) = self.desktop_upload.as_mut() else { return false };
+            if !last.matches(now_ms, dst_w, dst_h, footprint_format, footprint.Footprint.RowPitch)
+                || !self.upload_ring.get(last.slot).is_some_and(|slot| slot.capacity >= total_bytes)
+            {
+                self.desktop_upload = None;
+                return false;
             }
-            return false;
-        };
-
-        // Write pixels directly into mapped D3D12 upload slot (zero intermediate CPU copy for triple-buffer).
-        {
-            let slot = &self.upload_ring[slot_idx];
-            // SAFETY: `slot.mapped` is valid for `slot.capacity >= total_bytes` bytes.
-            let dst_buf = unsafe { std::slice::from_raw_parts_mut(slot.mapped, total_bytes) };
-            match cfg.mode {
+            if cover { last.at_ms = now_ms; } else { self.resume_desktop = true; }
+            last.slot
+        } else {
+            // Pull / refresh frame source before touching GPU upload ring.
+            let active_shm = match cfg.mode {
+                StreamMode::Off => return false,
+                StreamMode::Shm => match self.poll_shm(cfg, now_ms) {
+                    Some(f) => Some(f),
+                    None => {
+                        // A manual switch to native must also cancel future replays.
+                        self.desktop_upload = None;
+                        return false;
+                    }
+                },
                 StreamMode::Test => {
-                    write_test_pattern(dst_buf, dst_w, dst_h, dst_row_pitch, dst_kind, self.test_frame_counter);
+                    self.test_frame_counter = self.test_frame_counter.wrapping_add(1);
+                    None
                 }
-                StreamMode::Shm => match active_shm {
-                    Some(ActiveShmFrame::TriplePinned {
-                        offset,
-                        len,
-                        width,
-                        height,
-                        stride,
-                        pixel_format,
-                        flags,
-                    }) => {
-                        let Some(mapping) = self.shm.as_ref() else {
-                            return false;
-                        };
-                        let flip_y = cfg.flip_y ^ ((flags & FLAG_FLIP_Y) != 0);
-                        // SAFETY: slot is exclusively pinned via `reading_slot`, and `offset + len <= mapping.size` was validated.
-                        let src_pixels = unsafe { std::slice::from_raw_parts(mapping.ptr.add(offset), len) };
-                        pack_frame(
-                            src_pixels,
+            };
+
+            let Some(slot_idx) = self.acquire_upload_slot(&host.device, total_bytes) else {
+                if matches!(active_shm, Some(ActiveShmFrame::TriplePinned { .. })) {
+                    self.release_triple_slot();
+                }
+                return false;
+            };
+
+            // Write pixels directly into mapped D3D12 upload slot (zero intermediate CPU copy for triple-buffer).
+            {
+                let slot = &self.upload_ring[slot_idx];
+                // SAFETY: `slot.mapped` is valid for `slot.capacity >= total_bytes` bytes.
+                let dst_buf = unsafe { std::slice::from_raw_parts_mut(slot.mapped, total_bytes) };
+                match cfg.mode {
+                    StreamMode::Test => {
+                        write_test_pattern(dst_buf, dst_w, dst_h, dst_row_pitch, dst_kind, self.test_frame_counter);
+                    }
+                    StreamMode::Shm => match active_shm {
+                        Some(ActiveShmFrame::TriplePinned {
+                            offset,
+                            len,
                             width,
                             height,
-                            stride as usize,
+                            stride,
                             pixel_format,
-                            dst_buf,
-                            dst_w,
-                            dst_h,
-                            dst_row_pitch,
-                            dst_kind,
-                            cfg.scale_mode,
-                            flip_y,
-                        );
-                        self.release_triple_slot();
-                    }
-                    Some(ActiveShmFrame::LegacyCached) => {
-                        let Some(frame) = self.cached.as_ref() else {
-                            return false;
-                        };
-                        let flip_y = cfg.flip_y ^ ((frame.flags & FLAG_FLIP_Y) != 0);
-                        pack_frame(
-                            &frame.pixels,
-                            frame.width,
-                            frame.height,
-                            frame.stride as usize,
-                            frame.pixel_format,
-                            dst_buf,
-                            dst_w,
-                            dst_h,
-                            dst_row_pitch,
-                            dst_kind,
-                            cfg.scale_mode,
-                            flip_y,
-                        );
-                    }
-                    None => return false,
-                },
-                StreamMode::Off => return false,
+                            flags,
+                        }) => {
+                            let Some(mapping) = self.shm.as_ref() else {
+                                return false;
+                            };
+                            let flip_y = cfg.flip_y ^ ((flags & FLAG_FLIP_Y) != 0);
+                            // SAFETY: slot is exclusively pinned via `reading_slot`, and `offset + len <= mapping.size` was validated.
+                            let src_pixels = unsafe { std::slice::from_raw_parts(mapping.ptr.add(offset), len) };
+                            pack_frame(
+                                src_pixels,
+                                width,
+                                height,
+                                stride as usize,
+                                pixel_format,
+                                dst_buf,
+                                dst_w,
+                                dst_h,
+                                dst_row_pitch,
+                                dst_kind,
+                                cfg.scale_mode,
+                                flip_y,
+                            );
+                            self.release_triple_slot();
+                        }
+                        Some(ActiveShmFrame::LegacyCached) => {
+                            let Some(frame) = self.cached.as_ref() else {
+                                return false;
+                            };
+                            let flip_y = cfg.flip_y ^ ((frame.flags & FLAG_FLIP_Y) != 0);
+                            pack_frame(
+                                &frame.pixels,
+                                frame.width,
+                                frame.height,
+                                frame.stride as usize,
+                                frame.pixel_format,
+                                dst_buf,
+                                dst_w,
+                                dst_h,
+                                dst_row_pitch,
+                                dst_kind,
+                                cfg.scale_mode,
+                                flip_y,
+                            );
+                        }
+                        None => return false,
+                    },
+                    StreamMode::Off => return false,
+                }
             }
-        }
 
-        // Only now is the upload ready. Let deferred backends drain their
-        // pending barriers and mark this list as containing real GPU work.
-        before_copy();
-        // Record Enhanced Barrier -> CopyTextureRegion -> Enhanced Barrier.
+            self.desktop_upload = self.input_flags()
+                .filter(|flags| flags & FLAG_DESKTOP_BACK != 0)
+                .map(|_| DesktopUpload {
+                    slot: slot_idx, at_ms: now_ms, width: dst_w, height: dst_h,
+                    format: footprint_format, pitch: footprint.Footprint.RowPitch,
+                });
+            slot_idx
+        };
+
         let sub0 = [0u32, 0, 0, 0, 0, 0];
         let to_copy = Texture {
             sync: [SYNC_ALL, SYNC_COPY],
@@ -757,7 +841,6 @@ impl PhoneStreamState {
             flags: 0,
         };
 
-        record_one_texture_barrier(list7, &to_copy);
 
         let upload_res = &self.upload_ring[slot_idx].resource;
         let dst_loc = D3D12_TEXTURE_COPY_LOCATION {
@@ -784,12 +867,17 @@ impl PhoneStreamState {
             },
         };
 
-        // SAFETY: `list7` is an open direct command list; `dst_resource` is in `COPY_DEST`
-        // and alive for the batch; `upload_res` is kept alive in `self.upload_ring`.
-        unsafe { list7.CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, None) };
-
+        if cfg.mode == StreamMode::Shm {
+            if !phone_home::copy_if_home(list, &host.device, &to_copy, &dst_loc, &src_loc, &footprint) {
+                return false;
+            }
+        } else {
+            record_one_texture_barrier(list7, &to_copy);
+            // SAFETY: the ring owns the upload, the title owns the live destination.
+            unsafe { list7.CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, None) };
+        }
         record_one_texture_barrier(list7, &back);
-        true
+        !replay
     }
 
     fn acquire_upload_slot(&mut self, device: &ID3D12Device, min_bytes: usize) -> Option<usize> {
@@ -839,7 +927,6 @@ impl PhoneStreamState {
         if !larp_core::phone_context_active() {
             self.native_frame = None;
             self.native_open = false;
-            self.gap_since = None;
             larp_core::reserve_phone_toggle(false);
             self.release_input();
             if let Some(mapping) = &self.status_shm {
@@ -859,21 +946,27 @@ impl PhoneStreamState {
         if let Some(rt) = frame {
             self.publish_rt_hit(now_ms, rt.width, rt.height, rt.format);
             if rt.replaced && self.input_flags().is_some() {
-                self.gap_since = None;
                 return true;
             }
         } else if let Some(mapping) = &self.status_shm {
             // LPST +8 is aligned. Keep the internal counter monotonic across reopen.
             unsafe { (&*mapping.ptr.add(8).cast::<AtomicU64>()).store(0, Ordering::Release) };
         }
-        let since = *self.gap_since.get_or_insert(now_ms);
-        if self.input_flags().is_none() || now_ms.saturating_sub(since) >= 100 {
+        // Missing RT observations cannot start or renew a lease. The last
+        // successful Present already supplies its deadline. An explicit exit
+        // (above), writer idle or expired lease invalidates the ack immediately.
+        if self.input_flags().is_none() || !larp_core::phone_input_hijacked() {
             self.release_input();
         }
         false
     }
 
-    fn finish_present(&self, accepted: bool, copied: bool) {
+    fn finish_present(&mut self, accepted: bool, copied: bool) {
+        // Present can block while the writer keeps publishing. Echo the live
+        // heartbeat, not the timestamp captured before the GPU submission.
+        if let Some(h) = self.shm.as_ref().and_then(|m| read_shm_header(m.ptr, m.size)) {
+            self.observe_heartbeat(h.heartbeat_ms);
+        }
         use larp_core::PhoneInput;
         let mode = match self.input_flags().filter(|_| self.native_open && accepted && copied && larp_core::phone_context_active()) {
             None => PhoneInput::Game,
@@ -881,7 +974,9 @@ impl PhoneStreamState {
             Some(f) if f & FLAG_KBM_CANCEL != 0 => PhoneInput::DesktopCancel,
             Some(_) => PhoneInput::Desktop,
         };
-        larp_core::set_phone_input(mode, HIJACK_LEASE_MS);
+        let remaining = self.last_activity.map_or(0, |t|
+            HIJACK_LEASE_MS.saturating_sub(t.elapsed().as_millis() as u64));
+        larp_core::set_phone_input(mode, remaining);
         self.acknowledge_input(mode != PhoneInput::Game);
     }
 
@@ -893,6 +988,13 @@ impl PhoneStreamState {
                 let ack = unsafe { &*m.ptr.add(56).cast::<AtomicU64>() };
                 ack.store(if allow { self.last_heartbeat_ms } else { 0 }, Ordering::Release);
             }
+        }
+    }
+
+    fn observe_heartbeat(&mut self, heartbeat_ms: u64) {
+        if heartbeat_ms != self.last_heartbeat_ms {
+            self.last_heartbeat_ms = heartbeat_ms;
+            self.last_activity = Some(Instant::now());
         }
     }
 
@@ -925,10 +1027,8 @@ impl PhoneStreamState {
             return None;
         };
 
-        if hdr1.heartbeat_ms != self.last_heartbeat_ms {
-            self.last_heartbeat_ms = hdr1.heartbeat_ms;
-            self.last_activity = Some(Instant::now());
-        }
+        self.observe_heartbeat(hdr1.heartbeat_ms);
+        let mapping = self.shm.as_ref()?;
 
         if hdr1.frame_seq == 0 {
             self.last_frame_seq = 0;
@@ -2290,6 +2390,17 @@ mod tests {
     }
 
     #[test]
+    fn phone_stream_handoff_requires_recent_matching_desktop_upload() {
+        let last = DesktopUpload { slot: 0, at_ms: 50, width: 512, height: 1024,
+            format: DXGI_FORMAT_R8G8B8A8_UNORM, pitch: 2048 };
+        assert!(last.matches(95, 512, 1024, last.format, 2048));
+        assert!(!last.matches(351, 512, 1024, last.format, 2048));
+        assert!(!last.matches(95, 256, 1024, last.format, 2048));
+        assert!(!last.matches(95, 512, 1024, DXGI_FORMAT_B8G8R8A8_UNORM, 2048));
+        assert!(!last.matches(95, 512, 1024, last.format, 4096));
+    }
+
+    #[test]
     fn phone_input_requires_a_fresh_copy_and_successful_present() {
         let mut storage = [0u64; 16];
         let ptr = storage.as_mut_ptr().cast::<u8>();
@@ -2302,38 +2413,44 @@ mod tests {
         s.shm = Some(ShmMapping { handle: std::ptr::null_mut(), ptr, size: 128, writable: true });
         let cfg = s.config.clone();
         let empty = s.poll_shm(&cfg, 100).is_none();
-        let check = |state: &PhoneStreamState, accepted, copied| {
+        let check = |state: &mut PhoneStreamState, accepted, copied| {
             state.finish_present(accepted, copied);
             (larp_core::phone_input_hijacked(), unsafe { (*ptr.add(56).cast::<AtomicU64>()).load(Ordering::Acquire) })
         };
-        let idle = check(&s, true, true);
+        let idle = check(&mut s, true, true);
         unsafe { (*ptr.add(24).cast::<AtomicU64>()).store(2, Ordering::Release); }
-        let hidden = check(&s, true, true);
+        let hidden = check(&mut s, true, true);
         s.status_init_attempted = true; // never touch the live LPST in tests
         let rt = NativePhoneFrame { width: 512, height: 1024, format: 28, replaced: true };
         s.native_frame = Some(rt);
         // Offscreen phone RT with a healthy writer and successful present.
         larp_core::set_phone_context(false);
         assert!(!s.consume_native_frame(90));
-        assert_eq!(check(&s, true, true), (false, 0));
+        assert_eq!(check(&mut s, true, true), (false, 0));
         assert!(!larp_core::phone_toggle_reserved());
         larp_core::set_phone_context(true);
         s.native_frame = Some(rt);
         let pending = s.consume_native_frame(100);
-        let active = check(&s, true, pending);
+        let active = check(&mut s, true, pending);
         // Same valid pixels and heartbeat, but the next title frame has no RT.
         let absent = s.consume_native_frame(116);
         let retained = larp_core::phone_input_hijacked() && !s.native_open;
         let gap_ack = unsafe { (*ptr.add(56).cast::<AtomicU64>()).load(Ordering::Acquire) };
-        assert!(!s.consume_native_frame(216));
+        assert!(!s.consume_native_frame(226));
+        assert!(larp_core::phone_input_hijacked());
+        // Simulate expiry without relying on wall-clock sleeps.
+        larp_core::set_phone_input(larp_core::PhoneInput::Hub, 0);
+        assert!(!s.consume_native_frame(227));
         let released = !larp_core::phone_input_hijacked() && !s.native_open;
-        let late = check(&s, true, true);
+        let late = check(&mut s, true, true);
         s.native_frame = Some(NativePhoneFrame { replaced: false, ..rt });
         let native_only = s.consume_native_frame(232);
         let native_visible = s.native_open;
         s.native_frame = Some(rt);
         let reopened = s.consume_native_frame(248);
-        assert_eq!(check(&s, true, reopened), (true, 123));
+        s.last_activity = Some(Instant::now() - Duration::from_millis(350));
+        unsafe { (*ptr.add(32).cast::<AtomicU64>()).store(470, Ordering::Release); }
+        assert_eq!(check(&mut s, true, reopened), (true, 470));
         unsafe { (*ptr.add(24).cast::<AtomicU64>()).store(0, Ordering::Release); }
         assert!(!s.consume_native_frame(264));
         let idle_released = !larp_core::phone_input_hijacked();
@@ -2341,13 +2458,13 @@ mod tests {
         s.native_frame = Some(rt);
         assert!(s.consume_native_frame(280));
         larp_core::set_phone_context(false);
-        assert_eq!(check(&s, true, true), (false, 0));
+        assert_eq!(check(&mut s, true, true), (false, 0));
         assert!(!larp_core::phone_toggle_reserved());
         larp_core::set_phone_context(true);
-        let missed = check(&s, true, false);
-        let refused = check(&s, false, true);
+        let missed = check(&mut s, true, false);
+        let refused = check(&mut s, false, true);
         s.last_activity = Some(Instant::now() - Duration::from_secs(4));
-        let stale = check(&s, true, true);
+        let stale = check(&mut s, true, true);
         std::mem::forget(s.shm.take());
         larp_core::set_phone_context(false);
         assert!(empty && idle_released);

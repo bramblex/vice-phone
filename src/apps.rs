@@ -401,6 +401,7 @@ pub fn resolve_all_apps(
             mf.id.clone(),
             ResolvedApp {
                 id: mf.id.clone(),
+                widget_columns: mf.widget.as_ref().map(|w| w.columns).filter(|c| matches!(c, 2 | 4)).unwrap_or(1),
                 source: AppSource::Installed,
                 runtime: mf.runtime,
                 version: mf.version.clone(),
@@ -457,6 +458,7 @@ pub fn resolve_all_apps(
             id.clone(),
             ResolvedApp {
                 id: id.clone(),
+                widget_columns: 1,
                 source: AppSource::Ephemeral,
                 runtime: AppRuntime::Native,
                 version: "live".into(),
@@ -488,6 +490,62 @@ pub fn resolve_all_apps(
     let mut list: Vec<ResolvedApp> = by_id.into_values().collect();
     list.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then_with(|| a.id.cmp(&b.id)));
     list
+}
+
+fn lock_install(root: &Path, id: &str) -> Result<fs::File, String> {
+    let lock = fs::OpenOptions::new().create(true).truncate(false).write(true)
+        .open(root.join(format!(".install_{id}.lock")))
+        .map_err(|e| format!("无法锁定应用 / Cannot lock app: {e}"))?;
+    lock.try_lock().map_err(|e| format!("应用正在更新 / App update in progress: {e}"))?;
+    Ok(lock)
+}
+
+const PRESERVED_DIRS: [&str; 2] = ["data", "roms"];
+
+fn entry_exists(path: &Path) -> std::io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+// The final rename is the commit point. Record intent outside the extracted
+// package before moving any user directory, including dangling junctions.
+fn commit_upgrade(txn: &Path, live: &Path) -> std::io::Result<()> {
+    let old = txn.join("old");
+    let new = txn.join("new");
+    if entry_exists(live)? {
+        fs::rename(live, &old)?;
+        for name in PRESERVED_DIRS {
+            let source = old.join(name);
+            if !entry_exists(&source)? { continue; }
+            let dest = new.join(name);
+            if entry_exists(&dest)? {
+                fs::rename(&dest, txn.join(format!("packaged_{name}")))?;
+            }
+            fs::write(txn.join(name), [])?;
+            fs::rename(source, dest)?;
+        }
+    }
+    fs::rename(new, live)
+}
+
+fn recover_upgrade(txn: &Path, live: &Path) -> std::io::Result<()> {
+    if !entry_exists(txn)? { return Ok(()); }
+    let old = txn.join("old");
+    let new = txn.join("new");
+    if entry_exists(&old)? && entry_exists(&new)? {
+        for name in PRESERVED_DIRS {
+            if entry_exists(&txn.join(name))? && !entry_exists(&old.join(name))? {
+                fs::rename(new.join(name), old.join(name))?;
+            }
+        }
+        fs::rename(old, live)?;
+    } else if entry_exists(&old)? && !entry_exists(live)? {
+        return Err(std::io::Error::other("Missing installation / 找不到安装目录"));
+    }
+    fs::remove_dir_all(txn)
 }
 
 /// Installs or upgrades a `.lpa` (standard ZIP) app archive into `apps/<id>/`.
@@ -554,12 +612,13 @@ pub fn install_lpa_bytes(
     }
 
     fs::create_dir_all(apps_dir).map_err(|e| format!("创建 apps 目录失败: {e}"))?;
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    let staging_dir = apps_dir.join(format!(".staging_{}_{}", manifest.id, nonce));
-    fs::create_dir_all(&staging_dir).map_err(|e| format!("创建临时解压目录失败: {e}"))?;
+    let _lock = lock_install(apps_dir, &manifest.id)?;
+    let final_dir = apps_dir.join(&manifest.id);
+    let txn = apps_dir.join(format!(".upgrade_{}", manifest.id));
+    recover_upgrade(&txn, &final_dir).map_err(|e| format!(
+        "恢复上次安装失败，已保留文件 / Recovery failed, files retained at {txn:?}: {e}"))?;
+    let staging_dir = txn.join("new");
+    fs::create_dir_all(&staging_dir).map_err(|e| format!("创建临时目录失败 / Cannot stage app: {e}"))?;
 
     let extract_res = (|| -> Result<(), String> {
         for i in 0..archive.len() {
@@ -604,41 +663,14 @@ pub fn install_lpa_bytes(
         return Err(err);
     }
 
-    let final_dir = apps_dir.join(&manifest.id);
-    let backup_dir = apps_dir.join(format!(".backup_{}_{}", manifest.id, nonce));
-    let had_existing = final_dir.exists();
-    if had_existing {
-        fs::rename(&final_dir, &backup_dir)
-            .map_err(|e| format!("备份旧版应用目录失败（请先关闭正在运行的该应用）: {e}"))?;
-    }
-
-    if let Err(err) = fs::rename(&staging_dir, &final_dir) {
-        if had_existing {
-            let _ = fs::rename(&backup_dir, &final_dir);
+    if let Err(error) = commit_upgrade(&txn, &final_dir) {
+        if let Err(rollback) = recover_upgrade(&txn, &final_dir) {
+            return Err(format!("安装中断，保留恢复目录 / Install interrupted, recovery files retained at {txn:?}: {error}; {rollback}"));
         }
-        let _ = fs::remove_dir_all(&staging_dir);
-        return Err(format!("替换应用目录失败: {err}"));
+        return Err(format!("安装失败，原数据已保留 / Install failed, original data retained: {error}"));
     }
-    if had_existing {
-        for preserved in ["data", "roms"] {
-            let old_sub = backup_dir.join(preserved);
-            if fs::symlink_metadata(&old_sub).is_ok() {
-                let new_sub = final_dir.join(preserved);
-                if let Ok(meta) = fs::symlink_metadata(&new_sub) {
-                    if meta.file_type().is_symlink() {
-                        let _ = fs::remove_dir(&new_sub).or_else(|_| fs::remove_file(&new_sub));
-                    } else if meta.is_dir() {
-                        let _ = fs::remove_dir_all(&new_sub);
-                    } else {
-                        let _ = fs::remove_file(&new_sub);
-                    }
-                }
-                if let Err(err) = fs::rename(&old_sub, &new_sub) {
-                    tracing::warn!("failed to preserve app subdir {:?} -> {:?}: {}", old_sub, new_sub, err);
-                }
-            }
-        }
-        let _ = fs::remove_dir_all(&backup_dir);
+    if let Err(e) = fs::remove_dir_all(&txn) {
+        tracing::warn!(?txn, %e, "Committed app upgrade; cleanup deferred");
     }
 
     let prof_path = profile_file_path(profiles_dir, active_profile, &manifest.id);
@@ -679,6 +711,7 @@ pub fn install_lpa_from_path_or_url(
 
 pub fn remove_installed_app(apps_dir: &Path, id: &str) -> Result<(), String> {
     let clean_id = validate_safe_slug(id, "app id")?;
+    let _lock = lock_install(apps_dir, &clean_id)?;
     let dir = apps_dir.join(&clean_id);
     if !dir.exists() {
         return Err(format!("未找到已安装的应用目录: {clean_id}"));
@@ -837,6 +870,35 @@ mod tests {
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn upgrade_recovers_partial_move_and_rejects_concurrent_writer() {
+        let root = std::env::temp_dir().join(format!("vice_txn_{}", std::process::id()));
+        let live = root.join("demo");
+        let txn = root.join(".upgrade_demo");
+        fs::create_dir_all(live.join("data")).unwrap();
+        fs::create_dir_all(live.join("roms")).unwrap();
+        fs::write(live.join("data/save"), b"save").unwrap();
+        fs::write(live.join("roms/game"), b"rom").unwrap();
+        let _lock = lock_install(&root, "demo").unwrap();
+        assert!(lock_install(&root, "demo").is_err());
+        fs::create_dir_all(txn.join("new/roms")).unwrap();
+        // Force the second preservation step to fail after data has moved.
+        fs::create_dir(txn.join("roms")).unwrap();
+        assert!(commit_upgrade(&txn, &live).is_err());
+        assert!(txn.join("new/data/save").is_file());
+        recover_upgrade(&txn, &live).unwrap();
+        assert_eq!(fs::read(live.join("data/save")).unwrap(), b"save");
+        assert_eq!(fs::read(live.join("roms/game")).unwrap(), b"rom");
+        fs::create_dir_all(txn.join("new/data")).unwrap();
+        commit_upgrade(&txn, &live).unwrap();
+        // Simulate interruption between promotion and cleanup.
+        recover_upgrade(&txn, &live).unwrap();
+        assert_eq!(fs::read(live.join("data/save")).unwrap(), b"save");
+        assert_eq!(fs::read(live.join("roms/game")).unwrap(), b"rom");
+        drop(_lock);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

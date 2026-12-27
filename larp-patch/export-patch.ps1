@@ -57,6 +57,7 @@ try {
     [System.IO.File]::WriteAllText($hooksOut, $lfText, $utf8NoBom)
 
     $newMeta = [ordered]@{
+        windows_full_sha256 = if ($baseFull -eq $meta.commit) { $meta.windows_full_sha256 } else { "" }
         repo_url     = $originUrl
         ref          = $refVal
         commit       = $baseFull

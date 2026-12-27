@@ -33,7 +33,7 @@ enum AppEvent {
 
 fn build_state_data(layout: &RuntimeLayout) -> Value {
     let st = layout.load_state();
-    let active = layout.active_backend(&st.backend);
+    let active = &layout.larp;
     let game_dir = layout.read_game_dir(active);
     let game_dir_valid = RuntimeLayout::is_valid_game_dir(&game_dir);
     let locale = layout.resolve_locale(&st);
@@ -42,21 +42,7 @@ fn build_state_data(layout: &RuntimeLayout) -> Value {
         ShortcutStatus::Matches => "matches",
         ShortcutStatus::PointsElsewhere(_) => "elsewhere",
     };
-    let available_backends: Vec<Value> = layout
-        .backends
-        .iter()
-        .map(|b| {
-            json!({
-                "id": b.backend.id(),
-                "name": b.backend.display_name(),
-                "build_label": layout.read_build_label(b),
-            })
-        })
-        .collect();
     json!({
-        "backend": active.backend.id(),
-        "backend_name": active.backend.display_name(),
-        "available_backends": available_backends,
         "build_label": layout.read_build_label(active),
         "mode_label": layout.mode_label,
         "game_dir": game_dir,
@@ -96,8 +82,7 @@ fn main() {
     let event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    let has_multi_backend = layout.backends.len() > 1;
-    let window_height = if has_multi_backend { 616.0 } else { 568.0 };
+    let window_height = 568.0;
 
     let window = WindowBuilder::new()
         .with_title("Grand Theft Auto VI · Vice Phone Launcher")
@@ -154,7 +139,6 @@ fn main() {
                     revealed = true;
                     window.set_visible(true);
                     window.set_focus();
-                    let _ = webview.evaluate_script(&dispatch_js(&json!({ "type": "shown" })));
                 }
             }
             Event::UserEvent(AppEvent::Ipc(raw)) => {
@@ -168,7 +152,6 @@ fn main() {
                             revealed = true;
                             window.set_visible(true);
                             window.set_focus();
-                            let _ = webview.evaluate_script(&dispatch_js(&json!({ "type": "shown" })));
                         }
                     }
                     "ready" => {
@@ -181,13 +164,7 @@ fn main() {
                             .and_then(|v| v.as_str())
                             .map(normalize_locale_pref)
                             .unwrap_or_else(|| prev.normalized_locale_pref());
-                        let req_backend = msg
-                            .get("backend")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or(&prev.backend);
-                        let active_backend = layout.active_backend(req_backend).backend.id().to_string();
                         let st = LauncherState {
-                            backend: active_backend.clone(),
                             last_preset: msg
                                 .get("last_preset")
                                 .and_then(|v| v.as_str())
@@ -204,12 +181,11 @@ fn main() {
                             locale: locale_pref.to_string(),
                         };
                         let locale_changed = prev.normalized_locale_pref() != locale_pref;
-                        let backend_changed = prev.backend != active_backend;
                         layout.save_state(&st);
                         if locale_changed {
                             layout.sync_locale_to_phone_config(locale_pref);
                         }
-                        if locale_changed || backend_changed {
+                        if locale_changed {
                             let _ = webview.evaluate_script(&dispatch_js(
                                 &build_state_payload(&layout),
                             ));
@@ -217,7 +193,7 @@ fn main() {
                     }
                     "pick_game_dir" => {
                         let st = layout.load_state();
-                        let active = layout.active_backend(&st.backend);
+                        let active = &layout.larp;
                         let locale = layout.resolve_locale(&st);
                         let is_zh = locale == LOCALE_ZH_CN;
                         let cur = layout.read_game_dir(active);
@@ -258,13 +234,12 @@ fn main() {
                     }
                     "create_shortcut" => {
                         let st = layout.load_state();
-                        let active = layout.active_backend(&st.backend);
                         let is_zh = layout.resolve_locale(&st) == LOCALE_ZH_CN;
-                        let desc = format!("Grand Theft Auto VI ({} + Vice Phone)", active.backend.display_name());
+                        let desc = "Grand Theft Auto VI (LarpCity + Vice Phone)";
                         match create_desktop_shortcut(
                             &layout.self_exe,
                             &layout.self_dir,
-                            &desc,
+                            desc,
                             is_zh,
                         ) {
                             Ok(lnk) => {
@@ -317,13 +292,7 @@ fn main() {
                             .and_then(|v| v.as_str())
                             .map(normalize_locale_pref)
                             .unwrap_or_else(|| prev.normalized_locale_pref());
-                        let req_backend = msg
-                            .get("backend")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or(&prev.backend);
-                        let active_backend = layout.active_backend(req_backend).backend.id().to_string();
                         let st = LauncherState {
-                            backend: active_backend,
                             last_preset: msg
                                 .get("last_preset")
                                 .and_then(|v| v.as_str())

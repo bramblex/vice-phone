@@ -29,6 +29,7 @@ pub const HOST_FEATURES: &[&str] = &[
     "notify_silent_tag",
     "input_mode_v1",
     "i18n_v1",
+    "widget_v1",
 ];
 
 pub const LOCALE_AUTO: &str = "auto";
@@ -735,6 +736,9 @@ pub enum AppToPhoneMessage {
         #[serde(default)]
         duration_ms: Option<u64>,
     },
+    Widget {
+        text: String,
+    },
     Notification {
         title: String,
         #[serde(default)]
@@ -961,9 +965,17 @@ pub struct SettingSchemaField {
     pub max: Option<f64>,
 }
 
+/// One desktop row, rendered by the host. Only 2 and 4 columns are supported.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WidgetSpec {
+    pub columns: u8,
+}
+
 /// Static manifest stored at `apps/<id>/app.json` (and `.lpa` archive root).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AppManifest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widget: Option<WidgetSpec>,
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
     pub id: String,

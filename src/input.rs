@@ -105,6 +105,10 @@ impl InputPoller {
         }
     }
 
+    pub fn confirm_held(&self) -> bool {
+        self.prev_mask & BIT_CONFIRM != 0
+    }
+
     pub fn back_held(&self) -> bool {
         self.prev_mask & BIT_BACK != 0
     }
@@ -485,7 +489,7 @@ impl InputPoller {
         if let Some(target_pid) = self.game_pid {
             return fg_pid == target_pid;
         }
-        // Fallback: allow if foreground window belongs to a supported host process (`larp.exe` / `vodka.exe`)
+        // Fallback: allow if foreground window belongs to a supported host process (`larp.exe`)
         is_pid_game_host(fg_pid)
     }
 }
@@ -520,8 +524,6 @@ fn is_pid_game_host(pid: u32) -> bool {
 fn is_supported_game_exe_path(path_lower: &str) -> bool {
     path_lower.ends_with("\\larp.exe")
         || path_lower.ends_with("/larp.exe")
-        || path_lower.ends_with("\\vodka.exe")
-        || path_lower.ends_with("/vodka.exe")
 }
 
 #[cfg(test)]

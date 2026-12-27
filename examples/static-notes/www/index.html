@@ -48,6 +48,10 @@
       : '↑↓ 选择 · A 勾选完成 · X 新增 · B 返回桌面';
   }
   function render() {
+    const done = items.filter(item => item.done).length;
+    app?.setWidget?.(app.locale === 'en-US'
+      ? `${done} / ${items.length} done`
+      : `已完成 ${done} / ${items.length} 项`);
     document.getElementById('hdr').textContent = app?.profile?.title || 'Vice City 待办';
     document.getElementById('org').textContent = 'Origin: ' + location.origin + ' (Secure=' + window.isSecureContext + ')';
     const box = document.getElementById('list');
@@ -62,6 +66,7 @@
   }
 
   app?.onProfile(() => render());
+  app?.onLocale?.(() => render());
   app?.onInputMode?.((mode, hints) => renderHints(mode, hints));
   app?.onInput(({ key, phase }) => {
     if (phase === 'release') return;

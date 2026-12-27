@@ -7,6 +7,7 @@
   "subtitle": "纯 H5 示例",
   "accent": "#10b981",
   "icon": "icon.png",
+  "widget": { "columns": 2 },
   "webapp": {
     "static_dir": "www",
     "url": "/index.html",

@@ -1,8 +1,13 @@
 diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
-index 7e30f9843..c242610d1 100644
+index 901e15f14..c0a830e83 100644
 --- a/apps/larp/src/run.rs
 +++ b/apps/larp/src/run.rs
-@@ -141,6 +141,9 @@ pub fn run(
+@@ -164,9 +164,14 @@ pub fn run(
+     // only). Before the direct mode and the prompts, which ask whether it is on.
+     // SAFETY: the mapped title image; no title thread runs yet.
+     unsafe { larp_hle::nativekbm::install(&hash, image.base(), image.info().size_of_image as usize) };
++    // SAFETY: mapped title, before any title thread runs.
++    unsafe { larp_hle::modules::gameinput::whatup::install(&hash, image.base()) };
      if larp_hle::modules::gameinput::mouse::direct_actions_active() {
          // SAFETY: startup has identified the title and no title thread has started.
          unsafe { larp_hle::modules::gameinput::install_actions(&hash, image.base()) }.map_err(anyhow::Error::msg)?;
@@ -129,49 +134,57 @@ index 0f20efe23..3665e3d16 100644
 +    phone_input() != PhoneInput::Game
 +}
 diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
-index 5fb8c69bd..057cf6e2e 100644
+index dc6501bce..61c495382 100644
 --- a/crates/larp-gpu/src/barriers.rs
 +++ b/crates/larp-gpu/src/barriers.rs
-@@ -125,12 +125,12 @@ const PURE_READ_ACCESSES: u32 =
- // to the display.
- pub(crate) const LAYOUT_UNDEFINED: u32 = u32::MAX;
- pub(crate) const LAYOUT_COMMON: u32 = 0;
--const LAYOUT_GENERIC_READ: u32 = 1;
-+pub(crate) const LAYOUT_GENERIC_READ: u32 = 1;
- pub(crate) const LAYOUT_RENDER_TARGET: u32 = 2;
- pub(crate) const LAYOUT_UNORDERED_ACCESS: u32 = 3;
- const LAYOUT_DEPTH_STENCIL_WRITE: u32 = 4;
- const LAYOUT_DEPTH_STENCIL_READ: u32 = 5;
--const LAYOUT_SHADER_RESOURCE: u32 = 6;
-+pub(crate) const LAYOUT_SHADER_RESOURCE: u32 = 6;
- pub(crate) const LAYOUT_COPY_SOURCE: u32 = 7;
- pub(crate) const LAYOUT_COPY_DEST: u32 = 8;
- const LAYOUT_RESOLVE_SOURCE: u32 = 9;
-@@ -237,9 +237,9 @@ pub(crate) struct Texture {
+@@ -305,7 +305,7 @@ pub(crate) struct Texture {
      pub(crate) sync: [u32; 2],
      pub(crate) access: [u32; 2],
      pub(crate) layout: [u32; 2],
 -    resource: *mut core::ffi::c_void,
 +    pub(crate) resource: *mut core::ffi::c_void,
      pub(crate) sub: [u32; 6],
--    flags: u32,
-+    pub(crate) flags: u32,
+     pub(crate) flags: u32,
  }
- 
- /// Both layouts allow shader reads, but only the direct one allows depth reads.
-@@ -1981,6 +1981,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
-             } else {
-                 zero_textures(list, read);
+@@ -3109,6 +3109,7 @@ fn emit_lazy(list: &HostList, lazy: &LazyQueue) {
+         #[cfg(feature = "diagnostics")]
+         crate::passes::by(stats::SITE_TITLE);
+         record_with_buffers(&list.list7, &taken.globals, &taken.buffers, &taken.textures);
++        crate::phone_stream::after_title_barriers(list, &taken.textures);
+         #[cfg(feature = "diagnostics")]
+         recorded(list, stats::SITE_TITLE);
+         for &g in &taken.globals {
+@@ -4669,6 +4670,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+                     #[cfg(feature = "diagnostics")]
+                     crate::passes::by(stats::SITE_TITLE);
+                     zero_textures(list, read);
++                    crate::phone_stream::after_title_barriers(list, &read.textures);
+                     #[cfg(feature = "diagnostics")]
+                     recorded(list, stats::SITE_TITLE);
+                     mark_dirty(list, DIRTY_ALL);
+@@ -4675,7 +4677,8 @@
+                     false
+                 } else {
++                    let phone = crate::phone_stream::needs_phone_pass(&read.textures);
+                     enqueue_lazy(list, lazy, read);
+-                    if has_twin_in {
++                    if has_twin_in || phone {
+                         flush_lazy(list);
+                     }
+                     let batch = lazy.queue.lock().unwrap_or_else(|e| e.into_inner());
+@@ -4719,6 +4722,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+                 } else {
+                     zero_textures(list, read);
+                 }
++                crate::phone_stream::after_title_barriers(list, &read.textures);
+                 #[cfg(feature = "diagnostics")]
+                 recorded(list, stats::SITE_TITLE);
              }
-+            crate::phone_stream::after_title_barriers(&list.list7, &read.textures, || {});
-             #[cfg(feature = "diagnostics")]
-             recorded(list, stats::SITE_TITLE);
-         }
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index 2b42ec379..18204d851 100644
+index 988c66f46..51bc225ef 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
-@@ -3810,7 +3810,13 @@ impl Presenting {
+@@ -3822,7 +3822,13 @@ impl Presenting {
              };
              host.present_swap_chain(&self.swap_chain, reflex)
          };
@@ -187,10 +200,10 @@ index 2b42ec379..18204d851 100644
              #[cfg(feature = "diagnostics")]
              if generated {
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index a692d3d5f..44fe06473 100644
+index abe09708c..a2bf654fb 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -32150,6 +32150,11 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
+@@ -37897,6 +37897,11 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
  /// once for each result, since a swap chain that shows nothing says why
  /// only there.
  pub(crate) fn presented(result: windows::core::HRESULT) -> bool {
@@ -203,30 +216,32 @@ index a692d3d5f..44fe06473 100644
          crate::overlay::perf::presented();
          return true;
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 78aff3f1d..d6c4fc50b 100644
+index cc28f2fef..508f142dc 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -48,6 +48,7 @@ mod allocators;
- mod askwhy;
- mod texheap;
+@@ -52,6 +52,7 @@ mod texheap;
+ mod barrier_compiler;
  mod barriers;
+ mod direct_stream_ops;
 +mod phone_stream;
  mod byteviews;
  /// A hardware/capability report for `larp gpu-report`: adapter, D3D12 tiers,
  /// Agility SDK runtime and upscaler library files.
 diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
-index 455817960..c6c93aec8 100644
+index e93262e4b..9087321b5 100644
 --- a/crates/larp-gpu/src/overlay.rs
 +++ b/crates/larp-gpu/src/overlay.rs
-@@ -150,9 +150,40 @@ enum Place {
-     Middle = 0,
-     Corner = 1,
-     Top = 2,
-+    PhoneHud = 3,
+@@ -159,11 +159,42 @@ enum Place {
+     Note = 3,
+     Hint = 4,
+     Pointer = 5,
++    PhoneHud = 6,
  }
  
--const PLACES: [Place; 3] = [Place::Middle, Place::Corner, Place::Top];
-+const PLACES: [Place; 4] = [Place::Middle, Place::Corner, Place::Top, Place::PhoneHud];
+ /// In the order they are drawn: what belongs to the title's own picture is
+ /// below the panels, and the note comes when the others have their places.
+-const PLACES: [Place; 6] = [Place::Hint, Place::Pointer, Place::Middle, Place::Corner, Place::Top, Place::Note];
++const PLACES: [Place; 7] = [Place::Hint, Place::Pointer, Place::Middle, Place::Corner, Place::Top, Place::Note, Place::PhoneHud];
 +
 +/// Layout & accent settings for the single-line Vice Phone HUD capsule (`Place::PhoneHud`).
 +#[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -260,17 +275,8 @@ index 455817960..c6c93aec8 100644
  
  /// A place's panel: its active visibility epoch (`0` when hidden) and the
  /// panel with its number (one more at each show, over all places).
-@@ -187,7 +218,7 @@ enum Content {
-     Small(painted::Small),
- }
- 
--static SLOTS: [Slot; 3] = [const { Slot::empty() }; 3];
-+static SLOTS: [Slot; 4] = [const { Slot::empty() }; 4];
- /// Whether any panel shows: the one thing the present reads while none does.
- static SHOWN: AtomicBool = AtomicBool::new(false);
- /// Held while a place's flag and [`SHOWN`] change together, so that one
-@@ -266,8 +297,20 @@ pub(crate) fn hide_top() {
-     take_away(Place::Top);
+@@ -460,8 +491,20 @@ fn note_panel(name: &str, value: &str, help: Option<&str>) -> Panel {
+     Panel { columns, rows }.fit(columns)
  }
  
 +/// Shows the single-line Vice Phone HUD capsule (lyrics / notification) with live anchor + offset + scale.
@@ -290,8 +296,8 @@ index 455817960..c6c93aec8 100644
      SHOWN.load(Ordering::Acquire)
  }
  
-@@ -565,6 +608,452 @@ fn raster(panel: &Panel, look: Look, system_font: bool) -> Picture {
-     }
+@@ -777,6 +820,452 @@ fn raster_over<const N: usize>(
+     (width, height, pixels)
  }
  
 +/// Straight-alpha Porter-Duff `src-over` composite onto `[r, g, b, a]`.
@@ -323,7 +329,7 @@ index 455817960..c6c93aec8 100644
 +    use windows_sys::Win32::Foundation::SIZE;
 +    use windows_sys::Win32::Graphics::Gdi::*;
 +
-+    const FW_BOLD_WEIGHT: i32 = 700;
++    const CAPSULE_WEIGHT: i32 = 600;
 +    const SS: u32 = 3;
 +
 +    fn pick_installed(families: &[&str]) -> Vec<u16> {
@@ -341,7 +347,7 @@ index 455817960..c6c93aec8 100644
 +                    0,
 +                    0,
 +                    0,
-+                    FW_BOLD_WEIGHT,
++                    CAPSULE_WEIGHT,
 +                    0,
 +                    0,
 +                    0,
@@ -376,11 +382,11 @@ index 455817960..c6c93aec8 100644
 +        static FACE_TC: OnceLock<Vec<u16>> = OnceLock::new();
 +        if traditional_cjk {
 +            FACE_TC.get_or_init(|| {
-+                pick_installed(&["Microsoft JhengHei", "Microsoft JhengHei UI", "Microsoft YaHei", "Segoe UI"])
++                pick_installed(&["Microsoft YaHei", "微软雅黑", "Microsoft JhengHei", "Segoe UI"])
 +            })
 +        } else {
 +            FACE_SC.get_or_init(|| {
-+                pick_installed(&["Microsoft YaHei", "Microsoft YaHei UI", "Segoe UI", "SimHei"])
++                pick_installed(&["Microsoft YaHei", "微软雅黑", "Microsoft YaHei UI", "Segoe UI", "SimHei"])
 +            })
 +        }
 +    }
@@ -418,7 +424,7 @@ index 455817960..c6c93aec8 100644
 +                0,
 +                0,
 +                0,
-+                FW_BOLD_WEIGHT,
++                CAPSULE_WEIGHT,
 +                0,
 +                0,
 +                0,
@@ -586,7 +592,7 @@ index 455817960..c6c93aec8 100644
 +    let cx_left = radius.min(w as f32 * 0.5);
 +    let cx_right = (w as f32 - radius).max(cx_left);
 +    let cy = h as f32 * 0.5;
-+    let rim_w = (1.5 * scale).clamp(1.2, 2.6);
++    let rim_w = (0.8 * scale).clamp(0.75, 1.6);
 +    let mut rgba = vec![[0u8; 4]; (w * h) as usize];
 +    let mut pill_cov = vec![0.0f32; (w * h) as usize];
 +
@@ -606,15 +612,15 @@ index 455817960..c6c93aec8 100644
 +            glass_rgb[1] + (255.0 - glass_rgb[1]) * sheen,
 +            glass_rgb[2] + (255.0 - glass_rgb[2]) * sheen,
 +        ];
-+        let glass_a = 156.0f32; // ~61% translucent dark glass
++        let glass_a = 146.0 + 12.0 * v_frac; // 57–62% opacity
 +
-+        let rim_t = 0.80f32;
++        let rim_t = 0.18f32;
 +        let rim_rgb = [
-+            glass_rgb[0] * (1.0 - rim_t) + f32::from(accent[0]) * rim_t,
-+            glass_rgb[1] * (1.0 - rim_t) + f32::from(accent[1]) * rim_t,
-+            glass_rgb[2] * (1.0 - rim_t) + f32::from(accent[2]) * rim_t,
++            235.0 * (1.0 - rim_t) + f32::from(accent[0]) * rim_t,
++            235.0 * (1.0 - rim_t) + f32::from(accent[1]) * rim_t,
++            235.0 * (1.0 - rim_t) + f32::from(accent[2]) * rim_t,
 +        ];
-+        let rim_a = 216.0f32;
++        let rim_a = 98.0f32;
 +
 +        let row_off = (y * w) as usize;
 +        for x in 0..w {
@@ -743,10 +749,54 @@ index 455817960..c6c93aec8 100644
  /// How a back buffer's texel is laid out.
  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
  pub(crate) enum Texel {
-@@ -2248,6 +2737,13 @@ mod copy {
-                 (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height).then_some(())?;
+@@ -1410,7 +1899,9 @@ mod copy {
+             Some((Picture { width, height, pixels: Vec::new(), rgba: Some(pixels) }, 0))
+         };
+         let (picture, inset) = match &*job.content {
+-            Content::Panel(panel) if o.mode != Mode::Text => {
++            // The generic shaded panels use a fixed grid and a rectangular background.
++            // Keep the capsule's RGBA and proportional glyphs on the blend path.
++            Content::Panel(panel) if job.place != Place::PhoneHud && o.mode != Mode::Text => {
+                 let strength = if o.mode == Mode::Blend { super::panels::text_opacity() } else { 1.0 };
+                 draw_shaded(panel, (o.width, o.height), scale, use_system_font(o.language), strength)?
+             }
+@@ -1700,6 +2191,32 @@ mod copy {
+             }
+         }
+ 
++        #[test]
++        fn phone_hud_blended_job_keeps_capsule_alpha_and_glyphs() {
++            use super::super::{Band, Row, Span, Tone};
++            let mut j = job();
++            j.place = Place::PhoneHud;
++            j.output.mode = Mode::Blend;
++            j.output.language = "zh-CN";
++            j.content = Arc::new(Content::Panel(Panel {
++                columns: 20,
++                rows: vec![Row { band: Band::Plain, spans: vec![
++                    Span { column: 0, text: "♫".into(), tone: Tone::Rgb([255, 98, 165]) },
++                    Span { column: 2, text: "海边的夜晚 · Vice Phone".into(), tone: Tone::Heading },
++                ] }],
++            }));
++            let frame = render(&j).expect("phone HUD through the actual blend worker");
++            assert_eq!(frame.inset, 0);
++            assert_eq!(frame.bytes[3], 0);
++            let i = (frame.pitch * 4 + frame.width / 2 * 4) as usize;
++            assert!((135..=165).contains(&frame.bytes[i + 3]));
++            assert!(frame.bytes.chunks_exact(4).any(|p| p[0] > 230 && p[1] > 230 && p[3] > 235));
++            if let Some(dir) = std::env::var_os("VICE_HUD_TEST_OUTPUT") {
++                let path = std::path::PathBuf::from(dir).join(format!("hud-{}x{}.rgba", frame.width, frame.height));
++                std::fs::write(path, frame.bytes).unwrap();
++            }
++        }
++
+         fn encoded(number: u64, byte: u8) -> Encoded {
+             Encoded {
+                 number,
+@@ -2714,6 +3231,13 @@ mod copy {
                  Some((raster(panel, look, system_font), look.px(CORNER_INSET)))
              }
+             Place::Pointer => None,
 +            Place::PhoneHud => {
 +                let layout = *super::PHONE_HUD_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
 +                let scale = (corner * (f32::from(layout.scale_pct.clamp(50, 250)) / 100.0)).clamp(0.45, 4.0);
@@ -757,37 +807,37 @@ index 455817960..c6c93aec8 100644
          }
      }
  
-@@ -2402,6 +2898,7 @@ mod copy {
+@@ -2891,6 +3415,7 @@ mod copy {
              target,
              |content| {
                  let mode = match content {
 +                    Content::Panel(_) if place == Place::PhoneHud && super::blend::ready(host, format) => Mode::Blend,
-                     Content::Panel(_) => Mode::Text,
-                     _ if super::blend::ready(host, format) => Mode::Blend,
-                     _ => Mode::Solid,
-@@ -2451,6 +2948,10 @@ mod copy {
-             Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
-             Place::Corner => super::panels::place((f.Width, f.Height), (width, height), inset),
-             Place::Top => ((width - f.Width) / 2, inset),
+                     // Messages and the menu keep their own solid background; the
+                     // statistics in the corner and the hints have the one chosen in the menu.
+                     Content::Panel(_) if !matches!(place, Place::Corner | Place::Hint) => Mode::Text,
+@@ -2949,6 +3474,10 @@ mod copy {
+             Place::Hint => hint_at((f.Width, f.Height), (width, height), inset, HINT_LIFT.load(Ordering::Relaxed)),
+             // Only ever blended.
+             Place::Pointer => return None,
 +            Place::PhoneHud => {
 +                let layout = *super::PHONE_HUD_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
 +                super::phone_hud_place((f.Width, f.Height), (width, height), layout)
 +            }
          };
+         let mut held = hold(host, list, snap.slot, f);
          let from = D3D12_TEXTURE_COPY_LOCATION {
-             // SAFETY: a borrowed pointer the location never releases.
-@@ -2486,6 +2987,10 @@ mod copy {
-         }
-         let at = match place {
-             Place::Corner => super::panels::place((f.Width, f.Height), (width, height), (14 * height).div_ceil(941)),
+@@ -2992,6 +3521,10 @@ mod copy {
+             Place::Pointer => {
+                 pointer_at((f.Width, f.Height), (width, height), squeeze, POINTER.load(Ordering::Relaxed))
+             }
 +            Place::PhoneHud => {
 +                let layout = *super::PHONE_HUD_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
 +                super::phone_hud_place((f.Width, f.Height), (width, height), layout)
 +            }
              _ => ((width - f.Width) / 2, (height - f.Height) / 2),
          };
-         super::blend::draw(host, list, back, format, (width, height), &snap.slot.resource, f.RowPitch, at, (f.Width, f.Height))
-@@ -2963,4 +3468,56 @@ mod tests {
+         let mut held = hold(host, list, snap.slot, f);
+@@ -3794,6 +4327,58 @@ mod tests {
              assert_ne!(ru_ascii.pixels, bmp_ascii.pixels);
          }
      }
@@ -844,11 +894,13 @@ index 455817960..c6c93aec8 100644
 +        assert_eq!(super::phone_hud_place((200, 40), (1920, 1080), bottom_right_oob), (1720, 1040));
 +    }
  }
+ 
+ #[cfg(test)]
 diff --git a/crates/larp-gpu/src/queue.rs b/crates/larp-gpu/src/queue.rs
-index f874bc6ab..41f268b65 100644
+index 8dcde84b6..5f65d3df8 100644
 --- a/crates/larp-gpu/src/queue.rs
 +++ b/crates/larp-gpu/src/queue.rs
-@@ -1338,6 +1338,8 @@ extern "system" fn present(
+@@ -1541,6 +1541,8 @@ extern "system" fn present(
      // present" (the first 16) and "a queue still held a submission at a
      // present" (once).
      release_held_at_present(this, crate::host::late());
@@ -857,7 +909,7 @@ index f874bc6ab..41f268b65 100644
      let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
      if cfg!(feature = "diagnostics") && frame.is_power_of_two() {
          let (draws, dispatches) = crate::list::take_counts();
-@@ -1407,10 +1409,15 @@ extern "system" fn present(
+@@ -1610,10 +1612,15 @@ extern "system" fn present(
              .filter_map(|(_, plane)| crate::resource::host_copy(unsafe { *plane.resources }))
              .collect();
          let shown = host.present(&texture, &over, frame);
@@ -874,13 +926,14 @@ index f874bc6ab..41f268b65 100644
      // Diagnostics: the pass recorder's frame, triggers and saves.
      #[cfg(feature = "diagnostics")]
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index 90bc69284..48ec03340 100644
+index a9f32d4ce..c1400c048 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -341,6 +341,12 @@ const DEVICES: usize = PADS + 2;
+@@ -347,6 +347,13 @@ const DEVICES: usize = PADS + 2;
  const HISTORY: usize = 32;
  const POLL: Duration = Duration::from_millis(8);
  
++pub mod whatup;
 +pub mod phone_context;
 +mod phone_input;
 +use phone_input::{PhoneFilter, is_phone_hijack_vk, phone_pad_mask};
@@ -890,18 +943,18 @@ index 90bc69284..48ec03340 100644
  /// The keyboard's stand-in gamepad (virtual key, button); README lists it.
  /// Sticks: W/A/S/D left, I/J/K/L right; triggers Z and C.
  const FALLBACK_BUTTONS: [(u8, u32); 14] = [
-@@ -423,6 +429,10 @@ impl LastInput {
- 
+@@ -439,6 +446,10 @@ static CAMERA_INPUT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::
  fn note_input(input: LastInput) {
      LAST_INPUT.store(input.code(), Ordering::Relaxed);
+     CAMERA_INPUT.store(input.code(), Ordering::Relaxed);
 +    larp_core::set_phone_last_input_kind(match input {
 +        LastInput::KeyboardMouse => 1,
 +        LastInput::Pad | LastInput::PlayStationPad | LastInput::NintendoPad => 2,
 +    });
  }
  
- /// The kind of device the player used last; `None` until any is used.
-@@ -1317,6 +1327,7 @@ pub struct Hub {
+ /// The mouse moved the camera, by however little: the prompts stay as they are.
+@@ -1517,6 +1528,7 @@ pub struct Hub {
      /// Apart from the state: XInput can be slow, and the title reads
      /// readings every frame.
      source: Mutex<Box<dyn Source>>,
@@ -909,7 +962,7 @@ index 90bc69284..48ec03340 100644
      /// Sets motor speeds on the host; taken by the rumble thread alone.
      rumbler: Mutex<Rumbler>,
      /// The motor levels the title asked for last on each pad and the rumble
-@@ -1356,6 +1367,7 @@ impl Hub {
+@@ -1556,6 +1568,7 @@ impl Hub {
              rumbler: Mutex::new(source.rumbler()),
              rumble: [const { AtomicU64::new(0) }; PADS],
              source: Mutex::new(source),
@@ -917,16 +970,16 @@ index 90bc69284..48ec03340 100644
              state: Mutex::new(State {
                  mapped: true,
                  drop_pause: Default::default(),
-@@ -1422,7 +1434,7 @@ impl Hub {
+@@ -1623,7 +1636,7 @@ impl Hub {
      /// Reads the host once; device callbacks run on the calling thread.
      fn poll(&self) {
          stats::poll_begins();
--        let (pads, keys) = {
-+        let (mut pads, keys) = {
+-        let (pads, pad_inputs, keys) = {
++        let (mut pads, pad_inputs, keys) = {
              let asked = Instant::now();
              let mut source = lock(&self.source);
              let wait = asked.elapsed();
-@@ -1442,11 +1454,14 @@ impl Hub {
+@@ -1644,6 +1657,9 @@ impl Hub {
          };
          #[cfg(feature = "diagnostics")]
          let keys = record_keys(keys);
@@ -936,51 +989,52 @@ index 90bc69284..48ec03340 100644
          let keys = perf_key(keys);
          // Neutralise mapped mouse buttons as well as host keys/pads while
          // the settings overlay or pipeline prewarm owns input.
-         let blocked = menu_input(&pads, &keys) || larp_gpu::pipeline::holding_input();
--        let events = self.state().poll(&self.devices, pads, keys, blocked);
-+        let events = self.state().poll(&self.devices, pads, keys, blocked, phone);
-         stats::polled();
-         self.deliver(events);
+@@ -1651,7 +1667,7 @@ impl Hub {
+         let events = {
+             let mut state = self.state();
+             let (events, switched_from) =
+-                state.poll_with_inputs(&self.devices, pads, pad_inputs, keys, blocked);
++                state.poll_with_inputs(&self.devices, pads, pad_inputs, keys, blocked, phone);
+             // Write the stop-rumble while still holding `state` so a concurrent
+             // `set_rumble` cannot race and overwrite `(0, 0)` on `old_slot`.
+             if let Some(old_slot) = switched_from {
+@@ -1706,8 +1722,9 @@ impl State {
+         pads: [Option<PadState>; PADS],
+         keys: Vec<KeyState>,
+         blocked: bool,
++        phone: larp_core::PhoneInput,
+     ) -> (Vec<Event>, Option<usize>) {
+-        self.poll_with_inputs(devices, pads, [Some(LastInput::Pad); PADS], keys, blocked)
++        self.poll_with_inputs(devices, pads, [Some(LastInput::Pad); PADS], keys, blocked, phone)
      }
-@@ -1493,6 +1508,7 @@ impl State {
-         mut pads: [Option<PadState>; PADS],
+ 
+     fn poll_with_inputs(
+@@ -1717,6 +1734,7 @@ impl State {
+         pad_inputs: [Option<LastInput>; PADS],
          mut keys: Vec<KeyState>,
          blocked: bool,
 +        phone: larp_core::PhoneInput,
-     ) -> Vec<Event> {
+     ) -> (Vec<Event>, Option<usize>) {
          let now = now();
          let mut events = std::mem::take(&mut self.pending);
-@@ -1501,8 +1517,10 @@ impl State {
-         if blocked {
-             pads = pads.map(|p| p.map(|_| PadState::default()));
-             keys.clear();
--        } else if !keys.is_empty() {
--            mouse::note_kbm_activity();
-+        } else {
-+            if !keys.is_empty() {
-+                mouse::note_kbm_activity();
-+            }
-         }
-         if !keys.is_empty() {
-             note_input(LastInput::KeyboardMouse);
-@@ -1566,6 +1584,7 @@ impl State {
+@@ -1895,6 +1913,7 @@ impl State {
              if gym_active && pad.is_some() { self.taps[slot].preserve_analog_triggers(typed, &mut keys); }
              let pad = pad.map(|p| {
                  let mut result = with_puzzle_keys(p, &keys, puzzle_active);
-+                result.buttons &= !phone_pad_mask(phone);
++                result.buttons = (result.buttons & !phone_pad_mask(phone)) | whatup::reminders_button();
                  if gym_active {
                      result.left_trigger = result.left_trigger.max(p.left_trigger);
                      result.right_trigger = result.right_trigger.max(p.right_trigger);
-@@ -1662,7 +1681,7 @@ mod connection_tests {
+@@ -1992,7 +2011,7 @@ mod connection_tests {
          devices: &[Device; DEVICES],
          pads: [Option<PadState>; PADS],
      ) -> Vec<(usize, bool)> {
--        let events = state.poll(devices, pads, Vec::new(), false);
-+        let events = state.poll(devices, pads, Vec::new(), false, larp_core::PhoneInput::Game);
+-        let (events, _) = state.poll(devices, pads, Vec::new(), false);
++        let (events, _) = state.poll(devices, pads, Vec::new(), false, larp_core::PhoneInput::Game);
          events
              .iter()
              .map(|e| (e.device, e.current & STATUS_CONNECTED != 0))
-@@ -2260,7 +2279,13 @@ extern "system" fn reading_device(this: *const Reading, out: *mut *const Device)
+@@ -2747,7 +2766,13 @@ extern "system" fn reading_device(this: *const Reading, out: *mut *const Device)
  }
  extern "system" fn key_count(this: *const Reading) -> u32 {
      match &reading(this).value {
@@ -995,7 +1049,7 @@ index 90bc69284..48ec03340 100644
          Value::Pad(_) => 0,
      }
  }
-@@ -2271,6 +2296,18 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
+@@ -2758,6 +2783,18 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
      if out.is_null() {
          return 0;
      }
@@ -1014,20 +1068,20 @@ index 90bc69284..48ec03340 100644
      let n = keys.len().min(count as usize);
      // SAFETY: the title passes room for `count` keys.
      unsafe { std::ptr::copy_nonoverlapping(keys.as_ptr(), out, n) };
-@@ -2279,8 +2316,10 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
+@@ -2766,8 +2803,10 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
  extern "system" fn gamepad_state(this: *const Reading, out: *mut PadState) -> bool {
      match &reading(this).value {
          Value::Pad(state) if !out.is_null() => {
 +            let mut filtered = *state;
-+            filtered.buttons &= !phone_pad_mask(larp_core::phone_input());
++            filtered.buttons = (filtered.buttons & !phone_pad_mask(larp_core::phone_input())) | whatup::reminders_button();
              // SAFETY: checked non-null.
 -            unsafe { out.write(*state) };
 +            unsafe { out.write(filtered) };
              true
          }
          _ => false,
-@@ -2965,3 +3004,124 @@ mod menu_share {
-         MENU_BUTTONS
+@@ -4184,3 +4223,124 @@ mod playstation_source_tests {
+         reset();
      }
  }
 +
@@ -1152,10 +1206,10 @@ index 90bc69284..48ec03340 100644
 +    }
 +}
 diff --git a/crates/larp-hle/src/modules/gameinput/actions.rs b/crates/larp-hle/src/modules/gameinput/actions.rs
-index 0d9fc69df..fefc1d3e5 100644
+index f24e96f21..21a19106c 100644
 --- a/crates/larp-hle/src/modules/gameinput/actions.rs
 +++ b/crates/larp-hle/src/modules/gameinput/actions.rs
-@@ -1083,14 +1083,10 @@ fn evaluate(binding: &Binding, keys: &[KeyState], buttons: u32, dx: f32, dy: f32
+@@ -1091,14 +1091,10 @@ fn evaluate(binding: &Binding, keys: &[KeyState], buttons: u32, dx: f32, dy: f32
      (positive + negative).clamp(-1.0, 1.0)
  }
  
@@ -1168,10 +1222,10 @@ index 0d9fc69df..fefc1d3e5 100644
 -const CONTEXT_TOP: usize = 0x041c_b7a0;
 -const CONTEXT_SLOTS: usize = 0x0ab7_8814;
 -const CONTEXT_USER: usize = 0x0ab7_a315;
- static GYM_CONTEXT_AT: AtomicU64 = AtomicU64::new(0);
- static ORDER_CONTEXT_AT: AtomicU64 = AtomicU64::new(0);
- static GYM_LEFT: AtomicU64 = AtomicU64::new(0);
-@@ -1410,23 +1406,6 @@ impl FrontendDialogOrigin {
+ /// A meditation focus axis: the mouse position plus the bound keys' value, in [-1, 1].
+ fn meditation_axis(position: f32, keys: f32) -> f32 { (position + keys).clamp(-1.0, 1.0) }
+ 
+@@ -1742,23 +1738,6 @@ impl FrontendDialogOrigin {
      }
  }
  
@@ -1195,40 +1249,39 @@ index 0d9fc69df..fefc1d3e5 100644
  fn scene_at_input_tick(contexts: &[u32], escape_held: bool, escape_pressed: bool) -> Scene {
      thread_local! {
          static PHOTO_ORIGIN: std::cell::RefCell<PhotoDialogOrigin> = std::cell::RefCell::new(PhotoDialogOrigin::default());
-@@ -1830,8 +1809,10 @@ fn update() {
+@@ -2401,7 +2380,9 @@ fn update() {
  fn update_with_scratch(scratch: &mut FrameScratch) {
      let base = BASE.load(Ordering::Acquire);
      if base == 0 { return; }
 -    let (contexts, count) = contexts_at_input_tick(base);
 +    // SAFETY: direct action callback is inside the verified mapper update.
 +    let (contexts, count) = unsafe { contexts_at_input_tick(base) };
-     let contexts = &contexts[..count];
-+    super::phone_context::publish(contexts);
-     let candidate = puzzle_from_contexts(contexts);
-     let candidate_context = if candidate == mouse::PuzzleMode::None { 0 } else {
-         contexts.iter().copied().find(|hash| puzzle_from_contexts(&[*hash]) == candidate).unwrap_or(0)
-@@ -1930,7 +1911,9 @@ fn update_with_scratch(scratch: &mut FrameScratch) {
-     let allow_dialog_confirm = FRONTEND_CONFIRM.with(|gate| gate.borrow_mut().allow_cancel(scene == Scene::FrontendDialog, enter_held));
-     let phone = scene == Scene::Phone;
-     let incoming_call = incoming_phone_call(scene, contexts);
--    let phone_key_held = binding_value(&bindings, hashes, 56, keys, buttons) > 0.0
++    super::phone_context::publish(&contexts[..count]);
+     scratch.controls.tick(base);
+     if !act(scratch, &contexts[..count]) { return; }
+     // SAFETY: the hash-checked title API accepts a registered action and finite value.
+@@ -2726,7 +2707,9 @@ fn act(scratch: &mut FrameScratch, contexts: &[u32]) -> bool {
+     larp_game::prompts::phone_call_context(call_present, answer_value > 0.0);
+     let answer_allowed = larp_game::prompts::phone_call_answer_allowed();
+     let hangup_ready = larp_game::prompts::phone_call_hangup_ready();
+-    let phone_key_held = answer_value > 0.0
 +    // Desktop Backspace/RMB maps to cellphone cancel only, never to combat or menus.
 +    let desktop_cancel = phone && !incoming_call && larp_core::phone_input() == larp_core::PhoneInput::DesktopCancel;
-+    let phone_key_held = desktop_cancel || binding_value(&bindings, hashes, 56, keys, buttons) > 0.0
++    let phone_key_held = desktop_cancel || answer_value > 0.0
          || (phone && [375, 387, 397, 426].into_iter().any(|index| binding_value(&bindings, hashes, index, keys, buttons) > 0.0));
      let phone_wait_release = PHONE_TOGGLE.with(|gate| gate.borrow_mut().update(phone, phone_key_held));
      thread_local! {
-@@ -1982,6 +1965,9 @@ fn update_with_scratch(scratch: &mut FrameScratch) {
-             let binding_keys = if scene == Scene::GrappleCounter { counter_filtered.as_slice() } else { game_keys };
-             let action_wheel = if scene == Scene::Fishing { 0 } else { wheel };
-             let mut value = evaluate(binding, binding_keys, action_buttons, if direct_look || puzzle != mouse::PuzzleMode::None { 0.0 } else { dx }, if direct_look || puzzle != mouse::PuzzleMode::None { 0.0 } else { dy }, action_wheel);
+@@ -2872,6 +2855,9 @@ fn act(scratch: &mut FrameScratch, contexts: &[u32]) -> bool {
+             };
+             if phone && [393, 443, 444, 450].into_iter().any(|index| Some(hash) == hashes.get(index).copied())
+                 && (mouse::bound_vk_held(game_keys, 0, 0x26) || mouse::bound_vk_held(game_keys, 0, 0x28)) { value = 0.0; }
 +            if desktop_cancel && Some(hash) == hashes.get(375).copied() {
 +                value = 1.0;
 +            }
              if !counter_mouse && [309, 310].into_iter().any(|index| Some(hash) == hashes.get(index).copied())
                  && crate::vehicle::is_unarmed() == Some(true) && mouse::bound_vk_held(action_keys, buttons, 0x01) { value = 1.0; }
              if value != 0.0 { current.insert(hash, value); }
-@@ -2610,7 +2596,7 @@ mod tests {
+@@ -4185,7 +4171,7 @@ mod tests {
          mouse::set_test_capture(true);
          let key = KeyState { virtual_key: b'Z', ..KeyState::default() };
          let poll = |keys| {
@@ -1238,10 +1291,10 @@ index 0d9fc69df..fefc1d3e5 100644
          let output = || {
              let mut raw = std::ptr::null();
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index d8482826c..c9a4b542f 100644
+index b4ffbd0f5..b529c7d2d 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -2034,6 +2034,9 @@ pub(super) fn action_bindings() -> Arc<Vec<super::actions::Binding>> {
+@@ -2237,6 +2237,9 @@ pub(super) fn action_bindings() -> Arc<Vec<super::actions::Binding>> {
  
  pub(super) fn action_buttons() -> u32 {
      let pressed = TRIGGER_PRESSED.swap(0, Ordering::Relaxed);
@@ -1251,7 +1304,7 @@ index d8482826c..c9a4b542f 100644
      if mouse_captured() && !crate::mapmouse::is_map_active() { (MOUSE_BUTTONS.load(Ordering::Relaxed) & HELD) | pressed } else { 0 }
  }
  
-@@ -4010,6 +4013,11 @@ pub fn handle_window_message(
+@@ -4571,6 +4574,11 @@ pub fn handle_window_message(
                  }
                  return false;
              }
@@ -1263,7 +1316,7 @@ index d8482826c..c9a4b542f 100644
              mouse_down(MB_LEFT);
              note_direct_press(MB_LEFT);
              false
-@@ -4026,6 +4034,11 @@ pub fn handle_window_message(
+@@ -4587,6 +4595,11 @@ pub fn handle_window_message(
                  return true;
              }
              if owns_capture(target) {
@@ -1275,7 +1328,7 @@ index d8482826c..c9a4b542f 100644
                  mouse_down(MB_RIGHT);
                  note_direct_press(MB_RIGHT);
              }
-@@ -4043,6 +4056,11 @@ pub fn handle_window_message(
+@@ -4604,6 +4617,11 @@ pub fn handle_window_message(
                  return true;
              }
              if owns_capture(target) {
@@ -1287,7 +1340,7 @@ index d8482826c..c9a4b542f 100644
                  mouse_down(MB_MIDDLE);
                  note_direct_press(MB_MIDDLE);
              }
-@@ -4067,6 +4085,10 @@ pub fn handle_window_message(
+@@ -4628,6 +4646,10 @@ pub fn handle_window_message(
              }
              if owns_capture(target) {
                  note_kbm_activity();
@@ -1298,7 +1351,7 @@ index d8482826c..c9a4b542f 100644
                  if hi == 1 {
                      mouse_down(MB_X1);
                      note_direct_press(MB_X1);
-@@ -4097,6 +4119,11 @@ pub fn handle_window_message(
+@@ -4658,6 +4680,11 @@ pub fn handle_window_message(
              if owns_capture(target) {
                  note_kbm_activity();
                  let delta = ((wparam >> 16) as u16) as i16;
@@ -1310,7 +1363,7 @@ index d8482826c..c9a4b542f 100644
                  let signed = if WHEEL_INVERT.load(Ordering::Relaxed) {
                      -i32::from(delta)
                  } else {
-@@ -5222,6 +5249,9 @@ fn mouse_down(bit: u32) {
+@@ -5821,6 +5848,9 @@ fn mouse_down(bit: u32) {
  /// held is taken with it and can't show again after its up.
  fn polled_mouse_buttons(captured: bool) -> u32 {
      let state = MOUSE_BUTTONS.fetch_and(HELD, Ordering::Relaxed);
@@ -1321,12 +1374,12 @@ index d8482826c..c9a4b542f 100644
          (state | state >> PRESSED_SHIFT) & HELD
      } else {
 diff --git a/crates/larp-hle/src/weather.rs b/crates/larp-hle/src/weather.rs
-index d5a7d22b2..89d14a7cb 100644
+index 562b41db0..bff9f7d3c 100644
 --- a/crates/larp-hle/src/weather.rs
 +++ b/crates/larp-hle/src/weather.rs
-@@ -216,6 +216,11 @@ pub fn saved(container: &str) {
- /// yet.
- pub unsafe fn install(blake3_hex: &str, base: usize, size: usize) {
+@@ -241,6 +241,11 @@ pub unsafe fn install(blake3_hex: &str, base: usize, size: usize) {
+     // SAFETY: the caller's promise.
+     unsafe { rain::install(blake3_hex, base, size) };
      // SAFETY: the caller's promise.
 +    // Phone time is independent of the optional weather fix. Only use the
 +    // known image layout and a checked OS copy across game/render threads.
@@ -1336,7 +1389,7 @@ index d5a7d22b2..89d14a7cb 100644
      PLACED.store(unsafe { place(on(), blake3_hex, base, size) }, Relaxed);
  }
  
-@@ -344,6 +349,16 @@ struct Clock {
+@@ -369,6 +374,16 @@ struct Clock {
  
  const _: () = assert!(size_of::<Clock>() == 32);
  
@@ -1353,7 +1406,7 @@ index d5a7d22b2..89d14a7cb 100644
  fn clock_valid(c: &Clock) -> bool {
      (0..12).contains(&c.month)
          && (1..=31).contains(&c.day)
-@@ -800,6 +815,17 @@ unsafe fn locked(base: usize, inside: impl FnOnce()) {
+@@ -825,6 +840,17 @@ unsafe fn locked(base: usize, inside: impl FnOnce()) {
  mod tests {
      use super::*;
  

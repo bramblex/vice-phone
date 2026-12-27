@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 
 use larp_phone_protocol::LOCALE_ZH_CN;
 
-use crate::layout::{GAME_EXE_NAME, GameBackend, LauncherState, RuntimeLayout};
+use crate::layout::{GAME_EXE_NAME, LauncherState, RuntimeLayout};
 use crate::win_shell::is_process_running;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -13,14 +13,12 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub fn is_any_game_running() -> Option<&'static str> {
     if is_process_running("larp.exe") {
         Some("larp.exe")
-    } else if is_process_running("vodka.exe") {
-        Some("vodka.exe")
     } else {
         None
     }
 }
 
-/// Launches the selected backend (`larp.exe` or `vodka.exe`, zero console window)
+/// Launch LarpCity without a console window.
 /// and attaches `larp-phone.exe --watch-pid <pid>`.
 pub fn launch_game(layout: &RuntimeLayout, req: &LauncherState, locale: &str) -> Result<u32, String> {
     let is_zh = locale == LOCALE_ZH_CN;
@@ -32,8 +30,8 @@ pub fn launch_game(layout: &RuntimeLayout, req: &LauncherState, locale: &str) ->
         });
     }
 
-    let inst = layout.active_backend(&req.backend);
-    let exe_name = inst.backend.exe_name();
+    let inst = &layout.larp;
+    let exe_name = "larp.exe";
     if !inst.exe.is_file() {
         return Err(if is_zh {
             format!("未找到核心程序 {exe_name}（预期位置：{}）", inst.exe.display())
@@ -91,15 +89,9 @@ pub fn launch_game(layout: &RuntimeLayout, req: &LauncherState, locale: &str) ->
         .env("LARP_DESCRIPTOR_STRIPES", "1")
         .env("LARP_PHONE", if req.enable_phone { "1" } else { "0" });
 
-    if inst.backend == GameBackend::Vodka {
-        let streamline_dir = bin_dir.join("streamline");
-        if streamline_dir.is_dir() {
-            cmd.env("LARP_STREAMLINE_DIR", &streamline_dir);
-        }
-        let mfg_dll = bin_dir.join("mfg").join("MFGUnlocker.dll");
-        if mfg_dll.is_file() {
-            cmd.env("LARP_MFG_UNLOCKER", &mfg_dll);
-        }
+    let streamline_dir = bin_dir.join("streamline");
+    if streamline_dir.is_dir() {
+        cmd.env("LARP_STREAMLINE_DIR", &streamline_dir);
     }
 
     let mut phone_enabled = req.enable_phone;

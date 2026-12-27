@@ -114,7 +114,7 @@ impl Default for MusicConfig {
 }
 
 fn default_music_folder() -> String {
-    r"E:\Music".to_string()
+    String::new()
 }
 
 fn default_music_mode() -> String {
@@ -221,12 +221,13 @@ pub fn normalize_theme(raw: &str) -> String {
 }
 
 pub fn default_registry_url() -> String {
-    "https://raw.githubusercontent.com/bramblex/vice-phone-apps/main/registry.json".to_string()
+    "https://raw.githubusercontent.com/bramblex/vice-phone-apps/25b0a3a1f764acc062bdf37f9e4f50ecd2172c68/registry.json".to_string()
 }
 
 /// Unified runtime descriptor merging `apps/<id>/app.json` (or ephemeral `LarpPhoneCtrl` attach) + user profile.
 #[derive(Clone, Debug, Serialize)]
 pub struct ResolvedApp {
+    pub widget_columns: u8,
     pub id: String,
     pub source: AppSource,
     pub runtime: AppRuntime,
@@ -346,7 +347,7 @@ impl PhoneConfig {
         normalize_locale_pref(&self.locale)
     }
 
-    /// Best-effort discovery of the companion `larp` / `vodka` runtime directory containing `data\*\settings.ini`.
+    /// Best-effort discovery of the companion `larp` runtime directory containing `data\*\settings.ini`.
     pub fn discover_larp_dir(config_path: &Path) -> Option<PathBuf> {
         let base = config_base_dir(config_path);
         if let Some(parent) = base.parent() {
@@ -354,12 +355,10 @@ impl PhoneConfig {
             if parent.join("data").is_dir() {
                 return Some(parent.to_path_buf());
             }
-            // Dev workspace: `<root>\runtime\Larp-Phone\larp-phone.json` -> `<root>\runtime\Larp\data` or `Vodka\data`
-            for sibling in ["Larp", "Vodka"] {
-                let candidate = parent.join(sibling);
-                if candidate.join("data").is_dir() {
-                    return Some(candidate);
-                }
+            // Dev workspace: `<root>\runtime\Larp-Phone\larp-phone.json` -> `<root>\runtime\Larp\data`
+            let candidate = parent.join("Larp");
+            if candidate.join("data").is_dir() {
+                return Some(candidate);
             }
         }
         if base.join("data").is_dir() {

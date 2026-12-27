@@ -101,13 +101,6 @@
   .app-card.dragging { opacity: 0.45; border-style: dashed; border-color: var(--accent); }
   .app-card.drag-over { border-color: var(--gold); box-shadow: 0 -3px 0 0 var(--accent); }
   .app-list-col { display: flex; flex-direction: column; gap: 10px; }
-  .page-divider {
-    display: flex; align-items: center; gap: 10px; margin: 6px 0 2px;
-    color: var(--gold); font-size: 12px; font-weight: 800;
-  }
-  .page-divider::before, .page-divider::after {
-    content: ""; flex: 1; height: 1px; background: rgba(255, 184, 77, 0.25);
-  }
   .drag-handle {
     cursor: grab; user-select: none; color: #7c7a96; font-size: 18px; line-height: 1;
     padding: 4px 6px; border-radius: 6px; background: rgba(11, 9, 21, 0.7);
@@ -210,7 +203,7 @@
       <div>
         <label data-i18n="musicFolderLabel">音乐文件夹路径</label>
         <div class="row">
-          <input type="text" id="cfg-music-folder" style="flex:1" data-i18n-placeholder="musicFolderPh" placeholder="例如 E:\Music">
+          <input type="text" id="cfg-music-folder" style="flex:1" data-i18n-placeholder="musicFolderPh" placeholder="请选择音乐文件夹">
           <button onclick="pickMusicFolder()" data-i18n="btnBrowse">浏览...</button>
         </div>
       </div>
@@ -328,7 +321,7 @@
 
   <div class="panel">
     <h2>
-      <span data-i18n="appsHeading">📱 已安装的 Vice Phone 应用（拖拽或点按钮调整桌面排序，每页 3×4 共 12 格）</span>
+      <span data-i18n="appsHeading">📱 已安装的 Vice Phone 应用（拖拽或点按钮调整已启用应用的相对顺序）</span>
       <button onclick="apiPost('/api/apps/rescan').then(refreshAll)" data-i18n="btnRescanApps">重新扫描 apps/</button>
     </h2>
     <div class="row" style="margin-bottom:12px">
@@ -372,7 +365,7 @@ const I18N = {
     musicHeading: '🎵 内置后台音乐',
     musicNotPlaying: '未播放',
     musicFolderLabel: '音乐文件夹路径',
-    musicFolderPh: '例如 E:\\Music',
+    musicFolderPh: '请选择音乐文件夹',
     btnBrowse: '浏览...',
     musicModeLabel: '播放模式',
     modeShuffle: '随机播放',
@@ -414,7 +407,7 @@ const I18N = {
     dropzoneHtml: '将 <b>.lpa</b> 应用包拖到此处，或点击选择文件（上限 256 MiB；升级自动保留 data/ 与 roms/）',
     installUrlPh: '或输入本地路径 / GitHub Release .lpa 下载 URL',
     btnInstallLpa: '安装 .lpa',
-    appsHeading: '📱 已安装的 Vice Phone 应用（拖拽或点按钮调整桌面排序，每页 3×4 共 12 格）',
+    appsHeading: '📱 已安装的 Vice Phone 应用（拖拽或点按钮调整已启用应用的相对顺序）',
     btnRescanApps: '重新扫描 apps/',
     appsDirLabel: '应用安装位置（apps_dir，留空使用默认目录）',
     appsDirPh: '留空使用默认 larp-phone/apps 目录',
@@ -439,8 +432,6 @@ const I18N = {
     toastOrderSaved: '桌面排序已保存并实时同步',
     noInstalledApps: '暂无已安装应用，可在上方商店一键安装或拖入 .lpa 包。',
     disabledSlot: '已禁用',
-    page1Header: '第 1 页（3 列 × 4 行 · 第 1 格固定为内置「音乐」）',
-    pageNHeader: (n) => '第 ' + n + ' 页（3 列 × 4 行）',
     dragTitle: '拖拽排序',
     runningTag: '运行中',
     moveUp: '上移',
@@ -492,7 +483,7 @@ const I18N = {
     musicHeading: '🎵 Built-in Background Music',
     musicNotPlaying: 'Idle',
     musicFolderLabel: 'Music Folder Path',
-    musicFolderPh: 'e.g. E:\\Music',
+    musicFolderPh: 'Choose a music folder',
     btnBrowse: 'Browse...',
     musicModeLabel: 'Playback Mode',
     modeShuffle: 'Shuffle',
@@ -534,7 +525,7 @@ const I18N = {
     dropzoneHtml: 'Drag & drop a <b>.lpa</b> package here, or click to browse (max 256 MiB; upgrades preserve data/ & roms/)',
     installUrlPh: 'Or enter a local file path / GitHub Release .lpa download URL',
     btnInstallLpa: 'Install .lpa',
-    appsHeading: '📱 Installed Vice Phone Apps (Drag or click to reorder, 3×4 = 12 slots/page)',
+    appsHeading: '📱 Installed Vice Phone Apps (Drag or click to reorder enabled apps)',
     btnRescanApps: 'Rescan apps/',
     appsDirLabel: 'App Install Location (apps_dir, leave blank for default)',
     appsDirPh: 'Leave blank to use default larp-phone/apps folder',
@@ -559,8 +550,6 @@ const I18N = {
     toastOrderSaved: 'Home order saved & synced live',
     noInstalledApps: 'No apps installed yet. Install from the Store above or drop a .lpa package.',
     disabledSlot: 'Disabled',
-    page1Header: 'Page 1 (3×4 grid · Slot #1 is fixed to built-in Music)',
-    pageNHeader: (n) => 'Page ' + n + ' (3×4 grid)',
     dragTitle: 'Drag to reorder',
     runningTag: 'LIVE',
     moveUp: 'Move Up',
@@ -660,7 +649,7 @@ async function refreshAll() {
     apiGet('/api/apps'),
   ]);
   currentConfig = cfg;
-  installedApps = appsResp.apps || [];
+  installedApps = (appsResp.apps || []).filter(a => a.source !== 'ephemeral');
 
   const nextLocale = st.locale === 'en-US' ? 'en-US' : 'zh-CN';
   const localeChanged = nextLocale !== currentLocale || !window.__i18nInited;
@@ -689,7 +678,11 @@ async function refreshAll() {
   const trackCount = m.track_count ?? m.tracks?.length ?? 0;
   document.getElementById('m-now').textContent = mTitle
     ? t().musicPlaying(mPlaying, mTitle, trackCount)
-    : t().musicIdle(trackCount);
+    : cfg.music?.folder ? t().musicIdle(trackCount) : t().musicFolderPh;
+  for (const action of ['btnPrev', 'btnPlayPause', 'btnNext', 'btnRescan']) {
+    const btn = document.querySelector('button[data-i18n="' + action + '"]');
+    btn.disabled = action === 'btnRescan' ? !cfg.music?.folder : !trackCount;
+  }
 
   const sel = document.getElementById('profile-select');
   sel.innerHTML = '';
@@ -922,12 +915,13 @@ async function persistAppOrder(newOrderIds) {
 }
 
 async function moveApp(id, targetIdx) {
-  const ids = installedApps.map((a) => a.id);
+  const ids = installedApps.filter(a => a.enabled).map(a => a.id);
   const from = ids.indexOf(id);
   if (from < 0 || targetIdx < 0 || targetIdx >= ids.length || from === targetIdx) return;
   ids.splice(from, 1);
   ids.splice(targetIdx, 0, id);
-  await persistAppOrder(ids);
+  let next = 0;
+  await persistAppOrder(installedApps.map(a => a.enabled ? ids[next++] : a.id));
 }
 
 function renderInstalledApps() {
@@ -938,30 +932,20 @@ function renderInstalledApps() {
     box.innerHTML = '<div class="muted">' + escapeHtml(d.noInstalledApps) + '</div>';
     return;
   }
-  const PAGE_SIZE = 12;
-  // Slot #0 on Page 1 is always the built-in Music app, so enabled installed apps start at slot #1.
   let activeSlot = 1;
-  let lastPageShown = 0;
 
-  installedApps.forEach((app, idx) => {
+  const activeCount = installedApps.filter(a => a.enabled).length;
+  installedApps.forEach(app => {
+    const idx = app.enabled ? activeSlot - 1 : -1;
     let slotLabel = d.disabledSlot;
     if (app.enabled) {
-      const pageNum = Math.floor(activeSlot / PAGE_SIZE) + 1;
-      const posInPage = (activeSlot % PAGE_SIZE) + 1;
-      if (pageNum !== lastPageShown) {
-        const div = document.createElement('div');
-        div.className = 'page-divider';
-        div.textContent = pageNum === 1 ? d.page1Header : d.pageNHeader(pageNum);
-        box.appendChild(div);
-        lastPageShown = pageNum;
-      }
-      slotLabel = `P${pageNum} · #${posInPage}`;
+      slotLabel = '#' + activeSlot;
       activeSlot += 1;
     }
 
     const card = document.createElement('div');
     card.className = 'app-card';
-    card.draggable = true;
+    card.draggable = app.enabled;
     card.dataset.appId = app.id;
 
     card.ondragstart = (e) => {
@@ -979,7 +963,7 @@ function renderInstalledApps() {
     };
     card.ondragover = (e) => {
       e.preventDefault();
-      if (dragSrcId && dragSrcId !== app.id) {
+      if (app.enabled && dragSrcId && dragSrcId !== app.id) {
         card.classList.add('drag-over');
       }
     };
@@ -989,14 +973,7 @@ function renderInstalledApps() {
       card.classList.remove('drag-over');
       const srcId = dragSrcId || e.dataTransfer.getData('text/plain');
       if (!srcId || srcId === app.id) return;
-      const ids = installedApps.map((a) => a.id);
-      const from = ids.indexOf(srcId);
-      const to = ids.indexOf(app.id);
-      if (from >= 0 && to >= 0 && from !== to) {
-        ids.splice(from, 1);
-        ids.splice(to, 0, srcId);
-        await persistAppOrder(ids);
-      }
+      if (app.enabled) await moveApp(srcId, idx);
     };
 
     const rtTag = app.runtime === 'native'
@@ -1020,9 +997,9 @@ function renderInstalledApps() {
           <div class="app-sub">${escapeHtml(app.id)} · v${escapeHtml(app.version)} · ${escapeHtml(app.subtitle || '')}</div>
         </div>
         <div class="row">
-          <button class="mini" data-act="up" ${idx === 0 ? 'disabled' : ''} title="${escapeHtml(d.moveUp)}">↑</button>
-          <button class="mini" data-act="down" ${idx === installedApps.length - 1 ? 'disabled' : ''} title="${escapeHtml(d.moveDown)}">↓</button>
-          <button class="mini" data-act="top" ${idx === 0 ? 'disabled' : ''} title="${escapeHtml(d.moveTop)}">${escapeHtml(d.moveTop)}</button>
+          <button class="mini" data-act="up" ${idx <= 0 ? 'disabled' : ''} title="${escapeHtml(d.moveUp)}">↑</button>
+          <button class="mini" data-act="down" ${idx < 0 || idx === activeCount - 1 ? 'disabled' : ''} title="${escapeHtml(d.moveDown)}">↓</button>
+          <button class="mini" data-act="top" ${idx <= 0 ? 'disabled' : ''} title="${escapeHtml(d.moveTop)}">${escapeHtml(d.moveTop)}</button>
         </div>
       </div>
       <div class="row">
@@ -1033,6 +1010,7 @@ function renderInstalledApps() {
       </div>
     `;
 
+    if (!app.enabled) card.querySelector('.drag-handle').remove();
     card.querySelector('[data-act="up"]').onclick = () => moveApp(app.id, idx - 1);
     card.querySelector('[data-act="down"]').onclick = () => moveApp(app.id, idx + 1);
     card.querySelector('[data-act="top"]').onclick = () => moveApp(app.id, 0);
