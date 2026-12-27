@@ -233,6 +233,7 @@ fn run_manager_cli(args: &[String]) -> i32 {
         music: music.snapshot(),
     };
     let shared = Arc::new(PhoneShared {
+        test_app: false,
         config_path: config_path.clone(),
         config: Mutex::new(cfg),
         resolved_apps: Mutex::new(initial_apps),
@@ -310,7 +311,7 @@ fn run_manager_cli(args: &[String]) -> i32 {
 
                 let listener = tokio::net::TcpListener::from_std(std_listener)
                     .expect("convert standalone manager tcp listener");
-                let router = server::build_router(shared_srv);
+                let router = server::build_router(shared_srv, true);
                 let _ = axum::serve(listener, router)
                     .with_graceful_shutdown(async move {
                         let _ = shut_rx.changed().await;
@@ -502,6 +503,13 @@ fn spawn_manager_window_process(config_path: &Path, port: u16) {
         .spawn();
 }
 
+fn lock_test(config: &Path) -> std::io::Result<std::fs::File> {
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true)
+        .open(config.with_extension("test.lock"))?;
+    file.try_lock()?;
+    Ok(file)
+}
+
 fn main() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
 
@@ -537,17 +545,50 @@ fn main() {
         )
         .init();
 
-    let cli = parse_args(&raw_args);
+    let testing = raw_args.first().is_some_and(|s| s == "test-app");
+    let mut cli = parse_args(if testing { raw_args.get(2..).unwrap_or_default() } else { &raw_args });
+    if testing {
+        let suffix = format!(".Test.{}", std::process::id());
+        cli.always_open = true;
+        cli.watch_pid = None;
+        cli.open_ui = false;
+        cli.port = Some(0);
+        cli.ctrl_pipe = format!("{DEFAULT_CTRL_PIPE}{suffix}");
+        cli.frame_pipe = format!("{DEFAULT_FRAME_PIPE}{suffix}");
+        cli.stream_shm = format!("{DEFAULT_STREAM_SHM}{suffix}");
+        cli.status_shm = format!("{DEFAULT_STATUS_SHM}{suffix}");
+    }
     let config_path = resolve_config_path(cli.config);
     let mut cfg = PhoneConfig::load_or_default(&config_path);
     if let Some(p) = cli.port {
         cfg.server.port = p;
     }
     let runtime_info_path = cfg.resolve_runtime_info_path(&config_path);
-    let os_webview_dir = cfg.resolve_os_webview_dir(&config_path);
+    let mut os_webview_dir = cfg.resolve_os_webview_dir(&config_path);
+    if testing { os_webview_dir = os_webview_dir.with_file_name("webview2-test"); }
     let active_profile = cfg.effective_active_profile();
     let profile_sets = list_profile_sets(&cfg.resolve_profiles_dir(&config_path), &active_profile);
     let initial_apps = resolve_all_apps(&cfg, &config_path, &HashMap::new(), &HashMap::new());
+
+    let mut test_lock = None;
+    let test_target = if testing {
+        let Some(app) = initial_apps.iter().find(|a| Some(&a.id) == raw_args.get(1)
+            && a.enabled && !a.launch_cmd.trim().is_empty()) else {
+            eprintln!("App not installed or disabled / 应用未安装或未启用");
+            std::process::exit(2);
+        };
+        if read_live_runtime_info(&runtime_info_path).is_some() {
+            eprintln!("Close the game phone first / 请先关闭游戏手机");
+            std::process::exit(3);
+        }
+        let Ok(lock) = lock_test(&config_path) else {
+            eprintln!("Another test is active / 已有测试窗口在运行");
+            std::process::exit(4);
+        };
+        test_lock = Some(lock);
+        Some((app.id.clone(), app.name.clone()))
+    } else { None };
+    let _test_guard = test_lock;
 
     // Single-instance guard via the exclusive first instance of the control Named Pipe.
     // Bind inside a small pre-check or bind directly on the Tokio runtime; here we bind TCP
@@ -594,6 +635,7 @@ fn main() {
 
     let shared = Arc::new(PhoneShared {
         config_path: config_path.clone(),
+        test_app: testing,
         config: Mutex::new(cfg.clone()),
         resolved_apps: Mutex::new(initial_apps),
         status: Mutex::new(init_status),
@@ -638,7 +680,7 @@ fn main() {
 
                 let listener = tokio::net::TcpListener::from_std(std_listener)
                     .expect("convert tcp listener");
-                let router = server::build_router(Arc::clone(&shared_srv));
+                let router = server::build_router(Arc::clone(&shared_srv), false);
                 tracing::info!(
                     "Vice Phone OS ready | Ctrl Pipe: {} | Frame Pipe: {} | Internal UI HTTP: 127.0.0.1:{} | Manager: http://manager.larpphone.local/",
                     ctrl_pipe_srv,
@@ -699,8 +741,10 @@ fn main() {
         ctrl_pipe: cli.ctrl_pipe.clone(),
         frame_pipe: cli.frame_pipe.clone(),
     };
-    let _ = rt_info.write(&runtime_info_path);
-    let _runtime_guard = RuntimeInfoGuard(runtime_info_path);
+    let _runtime_guard = (!testing).then(|| {
+        let _ = rt_info.write(&runtime_info_path);
+        RuntimeInfoGuard(runtime_info_path)
+    });
 
     // Watch target game PID if supplied
     if let Some(pid) = cli.watch_pid {
@@ -732,7 +776,17 @@ fn main() {
     let os_handle_bg = Arc::clone(&os_handle);
     let shared_loop = Arc::clone(&shared);
     let coord_loop = Arc::clone(&frame_coord);
+    let preview = test_target.map(|(id, name)| {
+        let _ = cmd_tx.send(PhoneCommand::WebLaunchApp(id));
+        let label = if shared.effective_locale() == "zh-CN" { "独立测试" } else { "App test" };
+        larp_webview::AppPreview {
+            title: format!("Vice Phone · {label} — {name}"),
+            focused: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            copy_frame: Box::new(move |dst| frame_coord.copy_preview(dst)),
+        }
+    });
     let opts = PhoneRuntimeOptions {
+        preview_focus: preview.as_ref().map(|p| p.focused.clone()),
         status_shm: cli.status_shm,
         ctrl_pipe: cli.ctrl_pipe,
         always_open: cli.always_open,
@@ -747,7 +801,7 @@ fn main() {
         .expect("spawn phone loop");
 
     // Main STA thread hosts the built-in hidden OS WebView2 (`http://os.larpphone.local/os`)
-    run_os_webview_host(port, os_webview_dir, os_handle);
+    run_os_webview_host(port, os_webview_dir, os_handle, preview);
 
     // Ensure background loop & pipe servers finish clean teardown before exiting
     let _ = cmd_tx.send(PhoneCommand::Shutdown);

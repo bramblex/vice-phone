@@ -797,11 +797,18 @@ impl OsWebViewHandle {
 }
 
 /// Runs the built-in Vice Phone OS WebView2 (`http://os.larpphone.local/os`) on the calling STA thread.
+pub struct AppPreview {
+    pub title: String,
+    pub focused: Arc<AtomicBool>,
+    pub copy_frame: Box<dyn Fn(&mut [u8]) -> bool>,
+}
+
 /// Blocks until `OsWebViewHandle::shutdown()` is called.
 pub fn run_os_webview_host(
     server_port: u16,
     webview_data_dir: PathBuf,
     handle: Arc<OsWebViewHandle>,
+    preview: Option<AppPreview>,
 ) {
     enable_per_monitor_dpi();
     let _ = fs::create_dir_all(&webview_data_dir);
@@ -883,10 +890,51 @@ pub fn run_os_webview_host(
         })
         .ok();
 
+    let mut preview = preview.map(|app| {
+        let height = window.current_monitor().map_or(800, |m| {
+            (m.size().height.saturating_sub(128)).clamp(320, DEFAULT_HEIGHT)
+        }) & !1;
+        let win = WindowBuilder::new()
+            .with_title(&app.title)
+            .with_inner_size(PhysicalSize::new(height / 2, height))
+            .with_resizable(false)
+            .with_window_icon(tao::window::Icon::from_resource(1, None).ok())
+            .build(&event_loop).expect("create Vice Phone test window");
+        apply_dark_window_frame(win.hwnd() as isize);
+        (win, app, vec![0u8; (DEFAULT_WIDTH * DEFAULT_HEIGHT * 4) as usize], Instant::now())
+    });
     let shutdown_loop = Arc::clone(&shutdown_cap);
     event_loop.run_return(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let _keep_router_alive = &router;
+        if let Some((win, app, pixels, next)) = preview.as_mut() {
+            use windows::Win32::{Foundation::HWND, Graphics::Gdi::*, UI::WindowsAndMessaging::GetForegroundWindow};
+            let hwnd = HWND(win.hwnd() as _);
+            app.focused.store(unsafe { GetForegroundWindow() } == hwnd, Ordering::Release);
+            if Instant::now() >= *next {
+                *next = Instant::now() + Duration::from_millis(16);
+                let size = win.inner_size();
+                if size.width > 0 && size.height > 0 && (app.copy_frame)(pixels) {
+                    let mut info = BITMAPINFO::default();
+                    info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+                    info.bmiHeader.biWidth = DEFAULT_WIDTH as i32;
+                    info.bmiHeader.biHeight = -(DEFAULT_HEIGHT as i32);
+                    info.bmiHeader.biPlanes = 1;
+                    info.bmiHeader.biBitCount = 32;
+                    // The host publishes top-down BGRA. Release the DC on this same UI thread.
+                    unsafe {
+                        let dc = GetDC(Some(hwnd));
+                        if !dc.is_invalid() {
+                            StretchDIBits(dc, 0, 0, size.width as i32, size.height as i32,
+                                0, 0, DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32,
+                                Some(pixels.as_ptr().cast()), &info, DIB_RGB_COLORS, SRCCOPY);
+                            ReleaseDC(Some(hwnd), dc);
+                        }
+                    }
+                }
+            }
+            *control_flow = ControlFlow::WaitUntil(*next);
+        }
         match event {
             Event::UserEvent(OsWebViewCommand::PushStateJson(json_str)) => {
                 let js = format!(

@@ -27,6 +27,7 @@ WebView2-unified in-game smartphone OS, native zero-console GUI Launcher (`Launc
 | `Launcher.exe` | **Zero-Console WebView2 GUI Launcher**: game directory picker (`game_scarlett_master.exe`), Xbox Series S / X presets, Skip Intro & Auto Vice Phone toggles, manual game launch, one-click Desktop shortcut creation, Vice Phone Manager button, and bilingual `zh-CN` / `en-US` UI. |
 | `larp-phone.exe [--config <path>] [--watch-pid <pid>] [--always-open]` | **Phone OS Host**: renders OS Home / Music / Settings / Toast UI via hidden WebView2 (`http://os.larpphone.local/os`), owns `LPS1` & `LPHD` SHM, observes `LPST` telemetry (wheel, input mode, live `larp` language), routes Gamepad + PC KBM/Mouse inputs, and serves Dual Named Pipes. |
 | `larp-phone.exe manager [--config <path>]` | **Built-in Desktop Manager Window**: dedicated WebView2 window on `http://manager.larpphone.local/` for App Store (`.lpa`), drag-and-drop install & reordering, custom `apps_dir` / music folder picker, Overlay tuning, Profiles, and App login windows. |
+| `larp-phone.exe test-app <id> [--config <path>]` | With the game phone closed, select **Test app** on an installed app card or pass an enabled app ID such as `gba-emu`. One test window runs at a time using current app data. Input stops when the window loses focus. Close it to end the test. |
 | `larp-phone.exe webapp-host ...` | **Hidden WebApp Host**: hosts `http://<app_id>.larpphone.local/`, supervises optional managed local backend, injects frozen `window.larpPhoneApp` JS SDK (`inputMode`, `locale`, `keyHints`, `onInputMode`, `onLocale`), and streams `512×1024` BGRA8 frames over `LarpPhoneFrame`. |
 | `larp-phone.exe app <install\|list\|remove\|profile>` | **CLI App Manager**: install `.lpa` packages (local file or HTTPS URL), list, remove, or inspect/edit Profiles. |
 
@@ -103,6 +104,7 @@ Back up saves before upgrading. Extract the LarpCity bundle to an empty folder. 
 | `Launcher.exe` | **原生 WebView2 零黑框启动器**：选择游戏目录（`game_scarlett_master.exe`）、Xbox Series S / X 预设、跳过开场与自动启动 Vice Phone 开关、点击按钮启动游戏、一键创建桌面图标、打开管理窗及中英双语切换。 |
 | `larp-phone.exe [--config <path>] [--watch-pid <pid>] [--always-open]` | **手机 OS 宿主**：通过隐藏系统 WebView2 渲染桌面/音乐/设置/Toast，管理 `LPS1`/`LPHD` 共享内存，监听 `LPST`（滚轮、输入设备与游戏语言），负责手柄与 PC 键鼠路由及双 Named Pipe 服务。 |
 | `larp-phone.exe manager [--config <path>]` | **内置桌面管理窗**：原生 WebView2 窗口（不拉起外部 Chrome/Edge），支持商店一键安装、拖拽排序、自定义应用安装位置（`apps_dir`）与音乐目录、Overlay 实时调节与 App 独立登录窗。 |
+| `larp-phone.exe test-app <id> [--config <path>]` | 游戏手机未运行时，在管理器已安装应用卡片中点击 **独立测试**，或指定已启用应用的 ID 直接打开，如 `gba-emu`。使用当前应用数据，窗口失焦时停止接收操作，关窗结束测试。一次仅运行一个测试窗口。 |
 | `larp-phone.exe webapp-host ...` | **隔离 WebApp 宿主**：托管 `http://<app_id>.larpphone.local/` 与可选本地后端，自动注入冻结的 `window.larpPhoneApp` SDK 并通过 `LarpPhoneFrame` 推流。 |
 | `larp-phone.exe app <install\|list\|remove\|profile>` | **CLI 工具**：命令行安装、列出、卸载 `.lpa` 或读写 Profile。 |
 

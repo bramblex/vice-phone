@@ -116,6 +116,10 @@ impl FramePipeCoordinator {
         }
     }
 
+    pub fn copy_preview(&self, dst: &mut [u8]) -> bool {
+        self.stream_fb.try_lock().is_ok_and(|w| w.copy_latest_slot_to(dst))
+    }
+
     /// Publishes an idle marker to `Local\LarpPhoneStreamFB` (e.g. `Closed` / `Native`).
     pub fn publish_idle(&self, flags: u32) {
         let mut w = self.stream_fb.blocking_lock();

@@ -437,7 +437,7 @@ const I18N = {
     moveUp: '上移',
     moveDown: '下移',
     moveTop: '置顶',
-    btnLaunch: '启动',
+    btnLaunch: '启动', btnTest: '独立测试', testing: '正在打开测试窗口 · 使用当前应用数据',
     btnLoginWin: '打开登录/设置窗口',
     btnDisable: '禁用',
     btnEnable: '启用',
@@ -555,7 +555,7 @@ const I18N = {
     moveUp: 'Move Up',
     moveDown: 'Move Down',
     moveTop: 'Top',
-    btnLaunch: 'Launch',
+    btnLaunch: 'Launch', btnTest: 'Test app', testing: 'Opening test window with current app data',
     btnLoginWin: 'Open Login / Settings',
     btnDisable: 'Disable',
     btnEnable: 'Enable',
@@ -642,12 +642,14 @@ async function apiPost(url, body) {
   return data;
 }
 
+let offlineManager = false;
 async function refreshAll() {
   const [st, cfg, appsResp] = await Promise.all([
     apiGet('/api/status'),
     apiGet('/api/config'),
     apiGet('/api/apps'),
   ]);
+  offlineManager = !!st.offline;
   currentConfig = cfg;
   installedApps = (appsResp.apps || []).filter(a => a.source !== 'ephemeral');
 
@@ -1003,7 +1005,7 @@ function renderInstalledApps() {
         </div>
       </div>
       <div class="row">
-        <button class="primary" data-act="launch">${escapeHtml(d.btnLaunch)}</button>
+        <button class="primary" data-act="launch" ${app.enabled ? "" : "disabled"}>${escapeHtml(offlineManager ? d.btnTest : d.btnLaunch)}</button>
         ${app.has_login ? '<button data-act="login">' + escapeHtml(d.btnLoginWin) + '</button>' : ''}
         <button data-act="toggle">${escapeHtml(app.enabled ? d.btnDisable : d.btnEnable)}</button>
         <button class="danger" data-act="remove">${escapeHtml(d.btnRemove)}</button>
@@ -1016,8 +1018,8 @@ function renderInstalledApps() {
     card.querySelector('[data-act="top"]').onclick = () => moveApp(app.id, 0);
 
     card.querySelector('[data-act="launch"]').onclick = async () => {
-      await apiPost('/api/phone/launch/' + encodeURIComponent(app.id));
-      toast(t().toastLaunch(app.name));
+      const result = await apiPost('/api/phone/launch/' + encodeURIComponent(app.id));
+      if (result.ok) toast(offlineManager ? t().testing : t().toastLaunch(app.name));
     };
     const loginBtn = card.querySelector('[data-act="login"]');
     if (loginBtn) {

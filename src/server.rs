@@ -20,7 +20,7 @@ const OS_UI_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/os_ui.html"));
 const MANAGER_UI_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/manager_ui.html"));
 const MAX_LPA_UPLOAD_BYTES: usize = 256 * 1024 * 1024;
 
-pub fn build_router(shared: Arc<PhoneShared>) -> Router {
+pub fn build_router(shared: Arc<PhoneShared>, offline: bool) -> Router {
     Router::new()
         .route("/", get(manager_page))
         .route("/os", get(os_page))
@@ -53,6 +53,7 @@ pub fn build_router(shared: Arc<PhoneShared>) -> Router {
         .route("/api/phone/launch/{id}", post(api_phone_launch))
         .route("/api/overlay/notify", post(api_overlay_notify))
         .route("/api/system/pick-folder", post(api_pick_folder))
+        .layer(axum::Extension(offline))
         .with_state(shared)
 }
 
@@ -64,8 +65,10 @@ async fn os_page() -> Html<&'static str> {
     Html(OS_UI_HTML)
 }
 
-async fn api_status(State(shared): State<Arc<PhoneShared>>) -> impl IntoResponse {
-    Json(shared.snapshot_status())
+async fn api_status(State(shared): State<Arc<PhoneShared>>, axum::Extension(offline): axum::Extension<bool>) -> impl IntoResponse {
+    let mut status = serde_json::json!(shared.snapshot_status());
+    status["offline"] = offline.into();
+    Json(status)
 }
 
 async fn api_get_config(State(shared): State<Arc<PhoneShared>>) -> impl IntoResponse {
@@ -448,10 +451,30 @@ async fn api_phone_exit_app(State(shared): State<Arc<PhoneShared>>) -> impl Into
 
 async fn api_phone_launch(
     State(shared): State<Arc<PhoneShared>>,
+    axum::Extension(offline): axum::Extension<bool>,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
-    let _ = shared.cmd_tx.send(PhoneCommand::WebLaunchApp(id));
-    Json(serde_json::json!({ "ok": true }))
+    if !offline {
+        return Json(serde_json::json!({ "ok": shared.cmd_tx.send(PhoneCommand::WebLaunchApp(id)).is_ok() }));
+    }
+    let zh = shared.effective_locale() == LOCALE_ZH_CN;
+    let error = |cn: &str, en: &str| Json(serde_json::json!({"ok": false, "error": if zh { cn } else { en }}));
+    if !shared.resolved_apps.lock().unwrap_or_else(|e| e.into_inner()).iter()
+        .any(|a| a.id == id && a.enabled && !a.launch_cmd.trim().is_empty()) {
+        return error("应用未安装或未启用", "App not installed or disabled");
+    }
+    let path = &shared.config_path;
+    if crate::config::read_live_runtime_info(&shared.snapshot_config().resolve_runtime_info_path(path)).is_some() {
+        return error("请先关闭游戏手机", "Close the game phone first");
+    }
+    if crate::lock_test(path).is_err() {
+        return error("请先关闭当前测试窗口", "Close the current test window first");
+    }
+    match std::env::current_exe().and_then(|exe| std::process::Command::new(exe)
+        .arg("test-app").arg(id).arg("--config").arg(path).spawn()) {
+        Ok(_) => Json(serde_json::json!({"ok":true})),
+        Err(_) => error("无法启动测试窗口", "Could not open the test window"),
+    }
 }
 
 #[derive(Deserialize)]

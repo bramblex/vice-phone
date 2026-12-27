@@ -493,6 +493,7 @@ impl LiveApp {
 }
 
 pub struct PhoneShared {
+    pub test_app: bool,
     pub config_path: PathBuf,
     pub config: Mutex<PhoneConfig>,
     pub resolved_apps: Mutex<Vec<ResolvedApp>>,
@@ -533,6 +534,7 @@ impl PhoneShared {
 }
 
 pub struct PhoneRuntimeOptions {
+    pub preview_focus: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub status_shm: String,
     pub ctrl_pipe: String,
     pub always_open: bool,
@@ -542,6 +544,7 @@ pub struct PhoneRuntimeOptions {
 impl Default for PhoneRuntimeOptions {
     fn default() -> Self {
         Self {
+            preview_focus: None,
             status_shm: DEFAULT_STATUS_SHM.into(),
             ctrl_pipe: DEFAULT_CTRL_PIPE.into(),
             always_open: false,
@@ -583,12 +586,12 @@ pub fn run_phone_loop(
     let frame_bytes = width * height * 4;
 
     let mut status_reader = StatusReader::new(opts.status_shm.clone());
-    let mut hud_writer = match HudShmWriter::create(DEFAULT_HUD_SHM) {
-        Ok(w) => Some(w),
-        Err(err) => {
+    let mut hud_writer = if shared.test_app {
+        None
+    } else {
+        HudShmWriter::create(DEFAULT_HUD_SHM).map_err(|err| {
             tracing::warn!("failed to create HUD overlay SHM {}: {}", DEFAULT_HUD_SHM, err);
-            None
-        }
+        }).ok()
     };
     let mut active_hud_notif: Option<ActiveHudNotification> = None;
     let mut last_hud_packet: Option<HudOverlayPacket> = None;
@@ -1343,8 +1346,10 @@ pub fn run_phone_loop(
             PhoneState::AppActive => InputMode::AppActive,
         };
         // Sample held keys even while hidden so restoring the phone cannot replay a press.
-        let can_interact = opts.always_open
-            || visibility.accepts_input(input_mode, frame_coord.input_acknowledged());
+        let can_interact = opts.preview_focus.as_ref().map_or_else(
+            || opts.always_open || visibility.accepts_input(input_mode, frame_coord.input_acknowledged()),
+            |focus| focus.load(std::sync::atomic::Ordering::Acquire),
+        );
         let actions = poller.poll(input_mode, now, lpst_wheel_up, lpst_wheel_down, lpst_input_kind);
         if state==PhoneState::PhoneHome && matches!(view, HomeView::Desktop | HomeView::Settings) && !opts.always_open && inbox.due() {
             let initial = inbox.rows.is_empty() && home_focus == 0;
@@ -1369,7 +1374,15 @@ pub fn run_phone_loop(
                     "暂时无法打开原生应用，请稍后重试", "Native app unavailable. Try again shortly.").into(), 1800);
                 false
             });
-        let actions = if inbox_busy { Vec::new() } else { poller.route_actions(actions, can_interact) };
+        let actions = if shared.test_app && !can_interact {
+            // Background previews must not act on the global R3 hold either.
+            poller.reset_hold();
+            Vec::new()
+        } else if inbox_busy {
+            Vec::new()
+        } else {
+            poller.route_actions(actions, can_interact)
+        };
         // Only loss of ownership or of the app session cancels held keys.
         for (id, app) in &mut live_apps {
             if !can_interact || active_app_id.as_ref() != Some(id) || state != PhoneState::AppActive {
@@ -1384,7 +1397,7 @@ pub fn run_phone_loop(
                     }
                 }
                 // R3 is sampled independently for the hold gesture. Never toggle twice.
-                InputAction::EnterHub | InputAction::ExitToNative if mode_link.is_some() => {}
+                InputAction::EnterHub | InputAction::ExitToNative if mode_link.is_some() || shared.test_app => {}
                 InputAction::EnterHub => {
                     if state == PhoneState::Native {
                         state = PhoneState::PhoneHome;
@@ -1869,7 +1882,7 @@ fn refresh_resolved_and_sync(
                 last_pushed_settings.insert(ra.id.clone(), key);
             }
         }
-        if allow_autostart
+        if allow_autostart && !shared.test_app
             && ra.enabled
             && ra.capabilities.autostart
             && !ra.launch_cmd.trim().is_empty()

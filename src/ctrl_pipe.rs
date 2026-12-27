@@ -202,6 +202,7 @@ mod tests {
         let cfg = PhoneConfig::default();
         let music = MusicEngine::start(&cfg.music, None);
         let shared = Arc::new(PhoneShared {
+            test_app: false,
             config_path: PathBuf::from("test.json"),
             config: Mutex::new(cfg),
             resolved_apps: Mutex::new(Vec::new()),
