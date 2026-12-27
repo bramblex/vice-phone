@@ -1347,7 +1347,8 @@ pub fn run_phone_loop(
             }
         }
         let inbox_busy = inbox.tick(opts.watch_pid,
-            state == PhoneState::PhoneHome && view == HomeView::Desktop && can_interact,
+            state == PhoneState::PhoneHome && can_interact
+                && (view == HomeView::Desktop || (view == HomeView::Settings && settings_ui.on_native_settings())),
             poller.confirm_held()).unwrap_or_else(|_| {
                 show_toast(&mut toast, tr(active_locale,
                     "暂时无法打开原生应用，请稍后重试", "Native app unavailable. Try again shortly.").into(), 1800);
@@ -1490,8 +1491,7 @@ pub fn run_phone_loop(
                             HomeView::Settings => {
                                 if settings_ui.on_native_settings() && key == LogicalKey::Confirm {
                                     if phase == KeyPhase::Press && !opts.always_open {
-                                        // Use the desktop handoff, which waits for Confirm to be released.
-                                        view = HomeView::Desktop;
+                                        // Stay on this row while waiting for release and native takeover.
                                         inbox.arm(whatup::SETTINGS_ID);
                                     }
                                     continue;

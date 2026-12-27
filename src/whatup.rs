@@ -40,9 +40,9 @@ impl Inbox {
         true
     }
 
-    // Only a fresh press on our own desktop arms the request. Never pass the
+    // Only a fresh press on a native shortcut arms the request. Never pass the
     // triggering A / Enter / LMB through to the first row of the native inbox.
-    pub(super) fn tick(&mut self, pid: Option<u32>, desktop: bool, held: bool) -> Result<bool, ()> {
+    pub(super) fn tick(&mut self, pid: Option<u32>, can_launch: bool, held: bool) -> Result<bool, ()> {
         if let Some((l, stamp)) = &self.pending {
             let word = l.get();
             if word >> 3 != *stamp {
@@ -55,7 +55,7 @@ impl Inbox {
                     return Ok(false);
                 }
                 REQUEST | FOCUS | LAUNCH => {
-                    if (desktop || word & 7 == LAUNCH) && fresh(word) {
+                    if (can_launch || word & 7 == LAUNCH) && fresh(word) {
                         return Ok(true);
                     }
                     if !l.advance(word, FAILED) {
@@ -67,7 +67,7 @@ impl Inbox {
             self.pending = None;
             return Err(());
         }
-        if !desktop {
+        if !can_launch {
             self.armed = None;
         }
         let Some(id) = self.armed else {
@@ -146,6 +146,17 @@ mod tests {
             assert_eq!(t.badge_count, 1);
         }
         assert_eq!(target("settings"), None);
+    }
+    #[test]
+    fn native_settings_wait_for_release_and_cancel_if_the_row_disappears() {
+        let mut c = Inbox::default();
+        c.arm(SETTINGS_ID);
+        assert_eq!(c.tick(None, true, true), Ok(true));
+        assert_eq!(c.tick(None, false, false), Ok(false));
+        assert_eq!(c.tick(None, true, false), Ok(false));
+        c.arm(SETTINGS_ID);
+        assert_eq!(c.tick(None, true, false), Err(()));
+        assert_eq!(c.tick(None, true, false), Ok(false));
     }
     #[test]
     fn whatup_waits_for_release_and_cancels_on_close() {
