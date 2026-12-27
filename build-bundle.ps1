@@ -61,7 +61,7 @@ try {
     # Verify the staged hooks against a fresh tag, including all added files.
     $reference = Join-Path $StageRoot "reference"
     New-Item -ItemType Directory -Path $StageRoot | Out-Null
-    git clone --quiet --local --branch $exactTag $UpstreamSrcDir $reference
+    git clone --quiet --shared --branch $exactTag $UpstreamSrcDir $reference
     git -C $reference apply --cached --whitespace=nowarn "$patch/hooks.patch"
     if ((git -C $reference write-tree) -ne (git -C $UpstreamSrcDir write-tree)) { throw "Patch tree mismatch / 补丁与目标源码不符" }
     git -C $UpstreamSrcDir diff --exit-code --quiet
