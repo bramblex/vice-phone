@@ -424,6 +424,7 @@ impl SettingsTab {
 }
 
 struct SettingsUiState {
+    native_settings: bool,
     tab: SettingsTab,
     focus: usize,
     app_detail_id: Option<String>,
@@ -433,6 +434,7 @@ struct SettingsUiState {
 impl Default for SettingsUiState {
     fn default() -> Self {
         Self {
+            native_settings: false,
             tab: SettingsTab::Overlay,
             focus: 0,
             app_detail_id: None,
@@ -442,7 +444,24 @@ impl Default for SettingsUiState {
 }
 
 const OVERLAY_SETTINGS_COUNT: usize = 7;
-const SYSTEM_TAB_SETTINGS_COUNT: usize = 4;
+const NATIVE_SETTINGS_ROW: usize = 4;
+
+impl SettingsUiState {
+    fn update_native_settings(&mut self, rows: &[u64]) {
+        self.native_settings = rows.iter().any(|&row| row as u32 == whatup::SETTINGS_ID);
+        if !self.native_settings && self.tab == SettingsTab::System && self.focus == NATIVE_SETTINGS_ROW {
+            self.focus = 0;
+        }
+    }
+
+    fn system_count(&self) -> usize {
+        NATIVE_SETTINGS_ROW + usize::from(self.native_settings)
+    }
+
+    fn on_native_settings(&self) -> bool {
+        self.native_settings && self.tab == SettingsTab::System && self.focus == NATIVE_SETTINGS_ROW
+    }
+}
 
 #[derive(Clone, Debug)]
 struct ActiveHudNotification {
@@ -1312,10 +1331,11 @@ pub fn run_phone_loop(
         let can_interact = opts.always_open
             || visibility.accepts_input(input_mode, frame_coord.input_acknowledged());
         let actions = poller.poll(input_mode, now, lpst_wheel_up, lpst_wheel_down, lpst_input_kind);
-        if state==PhoneState::PhoneHome && view==HomeView::Desktop && !opts.always_open && inbox.due() {
+        if state==PhoneState::PhoneHome && matches!(view, HomeView::Desktop | HomeView::Settings) && !opts.always_open && inbox.due() {
             let initial = inbox.rows.is_empty() && home_focus == 0;
             let old=build_home_tiles(&resolved_cache,active_locale,&inbox.rows);
             if inbox.update(opts.watch_pid) {
+                settings_ui.update_native_settings(&inbox.rows);
                 let new=build_home_tiles(&resolved_cache,active_locale,&inbox.rows);
                 // The first catalog arrives after the local-only layout. Do not
                 // follow its first placeholder onto a later page.
@@ -1468,6 +1488,14 @@ pub fn run_phone_loop(
                                 }
                             }
                             HomeView::Settings => {
+                                if settings_ui.on_native_settings() && key == LogicalKey::Confirm {
+                                    if phase == KeyPhase::Press && !opts.always_open {
+                                        // Use the desktop handoff, which waits for Confirm to be released.
+                                        view = HomeView::Desktop;
+                                        inbox.arm(whatup::SETTINGS_ID);
+                                    }
+                                    continue;
+                                }
                                 let action = handle_settings_key(
                                     key,
                                     &mut view,
@@ -2508,6 +2536,7 @@ fn build_settings_dto(
 
     serde_json::json!({
         "tab": ui.tab.as_str(),
+        "native_settings": ui.native_settings,
         "focus": ui.focus,
         "overlay": cfg.overlay,
         "theme": cfg.effective_theme(),
@@ -2748,11 +2777,11 @@ fn handle_settings_key(
         },
         SettingsTab::System => match key {
             LogicalKey::Up => {
-                ui.focus = (ui.focus + SYSTEM_TAB_SETTINGS_COUNT - 1) % SYSTEM_TAB_SETTINGS_COUNT;
+                ui.focus = (ui.focus + ui.system_count() - 1) % ui.system_count();
                 false
             }
             LogicalKey::Down => {
-                ui.focus = (ui.focus + 1) % SYSTEM_TAB_SETTINGS_COUNT;
+                ui.focus = (ui.focus + 1) % ui.system_count();
                 false
             }
             LogicalKey::Left | LogicalKey::Right | LogicalKey::Confirm => {
@@ -2982,7 +3011,9 @@ fn build_home_tiles(resolved: &[ResolvedApp], locale: &str, native:&[u64]) -> Ve
         tiles.push(reminders);
     }
     // The game publishes unlocked native apps in grid slot order.
-    tiles.extend(native.iter().map(|&row| whatup::tile(row, locale)));
+    tiles.extend(native.iter().copied()
+        .filter(|&row| row as u32 != whatup::SETTINGS_ID)
+        .map(|row| whatup::tile(row, locale)));
     for a in resolved {
         if !a.enabled {
             continue;
@@ -3304,6 +3335,26 @@ mod tests {
         assert_eq!(ids, rows.map(|r| r as u32));
         assert_eq!(tiles[2].badge_count, 1);
         assert!(tiles[4].is_settings);
+    }
+
+    #[test]
+    fn native_settings_only_appear_in_system_and_messages_follow_locale() {
+        let rows = [(1u64 << 32) | whatup::SETTINGS_ID as u64, whatup::SMS_ID as u64];
+        for (locale, label) in [("zh-CN", "聊么"), ("en-US", "WhatUp")] {
+            let tiles = build_home_tiles(&[], locale, &rows);
+            assert_eq!(tiles[1].name, label);
+            assert!(tiles[2].is_settings);
+            assert!(!tiles.iter().any(|t| whatup::target(&t.id) == Some(whatup::SETTINGS_ID)));
+        }
+        let mut ui = SettingsUiState { tab: SettingsTab::System, ..Default::default() };
+        assert_eq!(ui.system_count(), 4);
+        ui.update_native_settings(&rows);
+        assert_eq!(ui.system_count(), 5);
+        ui.focus = 4;
+        assert!(ui.on_native_settings());
+        ui.update_native_settings(&rows[1..]);
+        assert_eq!(ui.focus, 0);
+        assert!(!ui.on_native_settings());
     }
 
     #[test]

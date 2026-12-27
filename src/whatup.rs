@@ -94,13 +94,14 @@ impl Inbox {
 
 use super::{AppRuntime, OsTileDto, tr};
 pub(super) use link::{REMINDERS, SMS_ID};
+pub(super) const SETTINGS_ID: u32 = 0xa4feb6f7;
 pub(super) fn target(id: &str) -> Option<u32> {
     u32::from_str_radix(id.strip_prefix("system:native:")?, 16).ok()
 }
 pub(super) fn tile(row: u64, locale: &str) -> OsTileDto {
     let id = row as u32;
     let (zh, en, color) = match id {
-        SMS_ID => ("WhatUp", "WhatUp", "#0da776"),
+        SMS_ID => ("聊么", "WhatUp", "#0da776"),
         REMINDERS => ("提醒事项", "Reminders", "#8562df"),
         0xbb08193c => ("飞车兄弟", "Vehicles", "#00a59e"),
         0xc703db5f => ("坐我行", "Rides", "#423873"),
@@ -114,7 +115,6 @@ pub(super) fn tile(row: u64, locale: &str) -> OsTileDto {
         0x5e18de2b => ("天气", "Weather", "#139be5"),
         0x67158214 => ("罪恶城地产", "Real Estate", "#a73978"),
         0xc55f9698 => ("AI爽窥", "AI Assistant", "#765bea"),
-        0xa4feb6f7 => ("原生设置", "Phone Settings", "#64748b"),
         _ => ("原生应用", "Native App", "#4779bf"),
     };
     let mut name = tr(locale, zh, en).to_owned();

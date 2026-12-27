@@ -1393,6 +1393,7 @@
       langZh: '简体中文',
       langEn: 'English',
       sysProfile: '场景配置集',
+      sysNative: '原生手机设置',
       sysClearBadges: '清空通知红点',
       pressClear: (a) => '按 ' + a + ' 清空',
       appsRescan: '重新扫描已装应用',
@@ -1480,6 +1481,7 @@
       langZh: '简体中文',
       langEn: 'English',
       sysProfile: 'Profile Set',
+      sysNative: 'In-game Phone Settings',
       sysClearBadges: 'Clear Unread Badges',
       pressClear: (a) => 'Press ' + a + ' Clear',
       appsRescan: 'Rescan Installed Apps',
@@ -1630,9 +1632,6 @@
       case 'c55f9698':
         top='#46cbea'; bottom='#d54fa8';
         art=spoke(6,()=>'<ellipse cx="48" cy="29" rx="6" ry="15" fill="white"/>');break;
-      case 'a4feb6f7':
-        top='#aeb5c3'; bottom='#566478';
-        art=spoke(8,()=>'<rect x="42" y="14" width="12" height="19" rx="2" fill="white"/>')+ring(48,48,26,'white')+ring(48,48,14,'#758093');break;
       default:
         top='#719ad9';bottom='#283d89';
         art=spoke(4,()=>'<rect x="19" y="19" width="25" height="25" rx="7" fill="white"/>');
@@ -1994,10 +1993,11 @@
         [t.sysProfile, String(s.active_profile || 'default')],
         [t.sysClearBadges, t.pressClear(g.aText)],
       ];
+      if (s.native_settings) rows.push([t.sysNative, g.aText + ' · ' + t.hintOpen]);
       rows.forEach(([lbl, v], idx) => list.appendChild(makeSettingRow(lbl, v, idx === focus)));
       hintBar.innerHTML =
         '<div class="hint-item">' + g.a + t.hintConfirm + '</div>' +
-        '<div class="hint-item">' + g.lr + t.hintToggle + '</div>' +
+        (focus < 3 ? '<div class="hint-item">' + g.lr + t.hintToggle + '</div>' : '') +
         '<div class="hint-item">' + g.lbrb + t.hintTab + '</div>' +
         '<div class="hint-item">' + g.b + t.hintBack + '</div>';
     } else {
