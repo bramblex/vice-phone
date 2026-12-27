@@ -49,7 +49,7 @@ pub(super) unsafe fn contexts_at_input_tick(base: usize) -> ([u32; 0x100], usize
 
 
 pub(super) fn publish(contexts: &[u32]) {
-    // Only a positively identified interactive home may be replaced. An
+    // Only a positively identified interactive home can authorize input. An
     // active phone mapper alone also covers native apps and scripted panels.
     #[cfg_attr(test, allow(unused_variables))]
     let desktop = super::whatup::observe(home_controls(contexts));

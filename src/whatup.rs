@@ -94,7 +94,7 @@ impl Inbox {
 }
 
 use super::{AppRuntime, OsTileDto, tr};
-pub(super) use link::{REMINDERS, SMS_ID};
+pub(super) use link::{Link as ModeLink, REMINDERS, SMS_ID};
 pub(super) const SETTINGS_ID: u32 = 0xa4feb6f7;
 pub(super) fn target(id: &str) -> Option<u32> {
     u32::from_str_radix(id.strip_prefix("system:native:")?, 16).ok()

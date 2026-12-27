@@ -207,6 +207,8 @@ pub const FLAG_TRIPLE_BUFFER: u32 = 1 << 5;
 pub const FLAG_DESKTOP_BACK: u32 = 1 << 6;
 /// Backspace/RMB requests the native cellphone cancel action on the desktop only.
 pub const FLAG_KBM_CANCEL: u32 = 1 << 7;
+/// This OS frame is a Vice desktop, safe to retain while no new frame is available.
+pub const FLAG_OS_DESKTOP: u32 = 1 << 8;
 pub const TRIPLE_BUFFER_SLOTS: usize = 3;
 pub const SLOT_NONE: u32 = u32::MAX;
 

@@ -36,11 +36,49 @@ pub(super) fn phone_pad_mask(mode: larp_core::PhoneInput) -> u32 {
 /// A captured physical press cannot become a new game press on a handoff.
 #[derive(Default)]
 pub(super) struct PhoneFilter {
+    toggle: TogglePress,
     captured: [u32; PADS + 1], // additional slot for native HID
     keys: [u64; 4],
 }
 
+#[derive(Default)]
+struct TogglePress {
+    held: bool,
+    started: Option<(std::time::Instant, bool)>,
+}
+
+impl TogglePress {
+    fn sample(&mut self, down: bool, enabled: bool, in_app: bool, now: std::time::Instant) -> bool {
+        let was_down = std::mem::replace(&mut self.held, down);
+        if !enabled {
+            self.started = None;
+        } else if down && !was_down {
+            self.started = Some((now, in_app));
+        } else if !down && was_down {
+            if let Some((start, app)) = self.started.take() {
+                // The host handles the long press to exit a running app.
+                return !app || now.duration_since(start) < std::time::Duration::from_millis(550);
+            }
+        }
+        false
+    }
+}
+
 impl PhoneFilter {
+    pub(super) fn sample_toggle(&mut self, pads: &[Option<PadState>; PADS], keys: &[KeyState], enabled: bool) {
+        let link = whatup::mode_link();
+        let down = pads.iter().flatten().any(|p| p.buttons & RIGHT_STICK != 0)
+            || keys.iter().any(|k| k.virtual_key == b'C')
+            // Middle mouse is the keyboard/mouse equivalent of R3 in Vice.
+            || unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(4) < 0 };
+        if self.toggle.sample(down, enabled && link.is_some(), link.is_some_and(|l| l.app_active()), std::time::Instant::now()) {
+            if let Some(l) = link {
+                l.select(l.selected() != Some(true));
+                larp_core::set_phone_input(PhoneInput::Game, 0);
+            }
+        }
+    }
+
     pub(super) fn sample(
         &mut self,
         pads: &mut [Option<PadState>; PADS],
@@ -80,6 +118,24 @@ impl PhoneFilter {
 #[cfg(test)]
 mod ownership_tests {
     use super::*;
+
+    #[test]
+    fn phone_toggle_requires_a_local_press_and_preserves_app_hold() {
+        let mut toggle = TogglePress::default();
+        let t = std::time::Instant::now();
+        let mut tick = |down, enabled, app, ms| toggle.sample(down, enabled, app, t + std::time::Duration::from_millis(ms));
+        assert!(!tick(true, false, false, 0));
+        assert!(!tick(false, true, false, 10));
+        assert!(!tick(true, true, false, 20));
+        assert!(tick(false, true, false, 50));
+        assert!(!tick(true, true, true, 100));
+        assert!(!tick(false, true, false, 700));
+        assert!(!tick(true, true, true, 800));
+        assert!(tick(false, true, true, 850));
+        assert!(!tick(true, true, false, 900));
+        assert!(!tick(true, false, false, 930));
+        assert!(!tick(false, true, false, 950));
+    }
 
     #[test]
     fn phone_hijack_holds_until_physical_release() {

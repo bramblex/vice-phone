@@ -18,6 +18,9 @@ const HOME: u32 = 0x910d6a0f;
 const SMS: u32 = 0xcba665b2;
 const CHANNEL: u32 = 0xc44a10d7;
 static LINK: OnceLock<Link> = OnceLock::new();
+pub(super) fn mode_link() -> Option<&'static Link> {
+    LINK.get().filter(|l| l.selected().is_some())
+}
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static PHONE_CHANNEL: AtomicUsize = AtomicUsize::new(0);
 static ROOT: AtomicUsize = AtomicUsize::new(0);
@@ -63,7 +66,11 @@ pub unsafe fn install(hash: &str, base: usize) {
     }
     if let Some(link) = Link::map(std::process::id(), true) {
         BASE.store(base, Release);
+        if let Ok(initial) = std::env::var("LARP_PHONE_MODE") {
+            link.initialize_mode(initial == "vice");
+        }
         let _ = LINK.set(link);
+        let _ = larp_core::PHONE_MODE.set(|| LINK.get()?.selected());
         tracing::info!("Vice Phone: native apps ready");
     }
 }

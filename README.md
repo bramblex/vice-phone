@@ -46,6 +46,8 @@ Docs & Examples:
 
 ### Controls (Gamepad & Native PC KBM/Mouse Aligned)
 
+In Vice mode, Larp covers the native home screen even before the first stream frame. If the stream stops, the last frame or the built-in Vice splash stays visible indefinitely. Native app screens remain unchanged. Short-press `R3`, `C` or the middle mouse button to switch back even if the phone process has exited. A cached desktop or splash alone cannot capture input.
+
 While Vice Phone is active, **only** the phone bindings below are hijacked from GTA VI. Triggers (`LT`/`RT`), analog sticks, `WASD`, `Space`, `Shift`, and mouse camera look always stay free for GTA VI. On the home screen, Back puts the phone away and remembers Vice Phone. In an app or submenu, Back stays local. Active device (`input_mode_v1`) and locale (`i18n_v1`) are broadcast live to connected apps.
 
 | Action | Gamepad | PC Keyboard & Mouse | Delivered to App? |
@@ -105,6 +107,8 @@ Back up saves before upgrading. Extract the LarpCity bundle to an empty folder. 
 | `larp-phone.exe app <install\|list\|remove\|profile>` | **CLI 工具**：命令行安装、列出、卸载 `.lpa` 或读写 Profile。 |
 
 ### 手柄与 PC 键鼠操作对齐
+
+选择 Vice 模式后，Larp 从首帧开始覆盖原生桌面。推流中断时持续显示保留画面，没有可用画面时显示内置 Vice 加载页。原生应用页面照常显示。即使手机进程退出，也能短按 `R3`、`C` 或鼠标中键切回原生。缓存桌面和加载页本身不会触发输入接管。
 
 开启 Vice Phone 后仅接管下表按键，`LT`/`RT`、摇杆、`WASD`、`Space`、`Shift` 与鼠标视角始终留给 GTA VI。在主页按返回键收起手机，下次仍显示 Vice Phone。在应用或子页面按返回键只在当前界面生效。所有 App 统一长按 `R3` / `C` / 鼠标中键 ≥ 550 ms 强退回手机桌面；主机通过 `input_mode_v1` 与 `i18n_v1` 实时推送输入设备与语言变化。
 

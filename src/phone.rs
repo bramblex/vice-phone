@@ -8,7 +8,7 @@ use larp_phone_protocol::shm::{HudShmWriter, StatusReader};
 use larp_phone_protocol::{
     AppCapabilities, AppProfile, AppRuntime, AppToPhoneMessage, AudioFocusAction,
     DEFAULT_CTRL_PIPE, DEFAULT_HEIGHT, DEFAULT_HUD_SHM, DEFAULT_STATUS_SHM, DEFAULT_WIDTH,
-    FLAG_DESKTOP_BACK, FLAG_KBM_CANCEL, FLAG_HIJACK_INPUT, FLAG_HUB_READY, HudAnchor, HudOverlayPacket, HudPriority, LOCALE_AUTO,
+    FLAG_OS_DESKTOP, FLAG_DESKTOP_BACK, FLAG_KBM_CANCEL, FLAG_HIJACK_INPUT, FLAG_HUB_READY, HudAnchor, HudOverlayPacket, HudPriority, LOCALE_AUTO,
     LOCALE_EN_US, LOCALE_ZH_CN, LifecycleState, LogicalKey, PHONE_PROTOCOL_VERSION,
     PhoneToAppMessage, normalize_locale_pref, parse_hex_rgb,
 };
@@ -605,6 +605,9 @@ pub fn run_phone_loop(
     };
     let last_ui_path = shared.config_path.with_extension("last-ui");
     let mut last_larp = read_last_ui(&last_ui_path);
+    let mut mode_link: Option<whatup::ModeLink> = None;
+    let mut mode_retry = Instant::now();
+    let mut last_capture_was_desktop = false;
     let mut live_game_locale: Option<String> = shared.snapshot_status().game_locale;
     let mut active_locale: &'static str = shared
         .snapshot_config()
@@ -701,6 +704,14 @@ pub fn run_phone_loop(
             }
         }
 
+        // The game owns this mapping and the R3/C switch. It outlives the frame producer.
+        if in_game && mode_link.is_none() && now >= mode_retry {
+            mode_retry = now + Duration::from_millis(200);
+            mode_link = opts.watch_pid.and_then(|pid| whatup::ModeLink::map(pid, false));
+            if let Some(link) = &mode_link {
+                link.initialize_mode(last_larp);
+            }
+        }
         // 1. Drain async commands from CtrlPipeServer & internal HTTP server
         while let Ok(cmd) = cmd_rx.try_recv() {
             match cmd {
@@ -1065,12 +1076,14 @@ pub fn run_phone_loop(
                     }
                 }
                 PhoneCommand::WebForceEnterPhone => {
+                    if let Some(link) = &mode_link { link.select(true); }
                     if state != PhoneState::PhoneHome && state != PhoneState::AppActive {
                         state = PhoneState::PhoneHome;
                         view = HomeView::Desktop;
                     }
                 }
                 PhoneCommand::WebForceExitToNative => {
+                    if let Some(link) = &mode_link { link.select(false); }
                     exit_to_native(
                         &mut state,
                         &mut active_app_id,
@@ -1094,6 +1107,7 @@ pub fn run_phone_loop(
                     );
                 }
                 PhoneCommand::WebLaunchApp(app_id) => {
+                    if let Some(link) = &mode_link { link.select(true); }
                     if app_id == "music" {
                         state = PhoneState::PhoneHome;
                         view = HomeView::Music;
@@ -1272,6 +1286,17 @@ pub fn run_phone_loop(
             status_sample.map(|st| (st.rt_hit_seq, st.last_hit_ms)), now, state == PhoneState::AppActive,
         );
         if !opts.always_open {
+            if let Some(vice) = mode_link.as_ref().and_then(|l| l.selected()) {
+                let selected = if vice { PhoneState::PhoneHome } else { PhoneState::Native };
+                remember_ui(&last_ui_path, &mut last_larp, selected, true);
+                if vice && state == PhoneState::Native {
+                    state = PhoneState::PhoneHome;
+                    view = HomeView::Desktop;
+                } else if !vice && matches!(state, PhoneState::PhoneHome | PhoneState::AppActive) {
+                    exit_to_native(&mut state, &mut active_app_id, &frame_coord, &live_apps,
+                        &resolved_cache, &shared.music, &mut poller);
+                }
+            }
             match visibility {
                 NativeVisibility::Open if state == PhoneState::Closed => {
                     if last_larp {
@@ -1358,6 +1383,8 @@ pub fn run_phone_loop(
                         let _ = app.tx.send(PhoneToAppMessage::InputMode { mode: next_dev_mode });
                     }
                 }
+                // R3 is sampled independently for the hold gesture. Never toggle twice.
+                InputAction::EnterHub | InputAction::ExitToNative if mode_link.is_some() => {}
                 InputAction::EnterHub => {
                     if state == PhoneState::Native {
                         state = PhoneState::PhoneHome;
@@ -1514,9 +1541,9 @@ pub fn run_phone_loop(
         }
 
         // 5. Render & publish via built-in WebView2 OS UI or active App FramePipeServer
-        // Observe all transitions, including desktop Back and manager commands.
-        // Only an acknowledged Vice Phone frame counts as use of the replacement UI.
-        if !opts.always_open && (visibility == NativeVisibility::Open || state == PhoneState::Native) {
+        if let Some(link) = &mode_link {
+            link.set_app_active(state == PhoneState::AppActive);
+        } else if !opts.always_open && (visibility == NativeVisibility::Open || state == PhoneState::Native) {
             remember_ui(&last_ui_path, &mut last_larp, state, frame_coord.input_acknowledged());
         }
 
@@ -1537,6 +1564,8 @@ pub fn run_phone_loop(
         match state {
             PhoneState::Closed | PhoneState::Native => {
                 os_webview.set_capture_active(false);
+                // Re-submit a static desktop on reopen even when WebView has no dirty pixels.
+                if last_capture_was_desktop { last_os_frame_seq = 0; }
                 if now.saturating_duration_since(last_heartbeat) >= Duration::from_millis(50) {
                     frame_coord.publish_idle(FLAG_HUB_READY);
                     last_heartbeat = now;
@@ -1618,16 +1647,20 @@ pub fn run_phone_loop(
                 }
 
                 if os_webview.copy_latest_frame(&mut frame_buf, &mut last_os_frame_seq) {
-                    frame_coord.publish_os_bgra(&frame_buf, FLAG_HUB_READY | FLAG_HIJACK_INPUT | back_flags);
+                    last_capture_was_desktop = view == HomeView::Desktop;
+                    let desktop = if last_capture_was_desktop { FLAG_OS_DESKTOP } else { 0 };
+                    frame_coord.publish_os_bgra(&frame_buf, FLAG_HUB_READY | FLAG_HIJACK_INPUT | back_flags | desktop);
                     last_heartbeat = now;
                 } else if old_back_flags != back_flags
                     || now.saturating_duration_since(last_heartbeat) >= Duration::from_millis(50)
                 {
-                    frame_coord.refresh_os_heartbeat(back_flags);
+                    frame_coord.refresh_os_heartbeat(back_flags |
+                        if last_capture_was_desktop { FLAG_OS_DESKTOP } else { 0 });
                     last_heartbeat = now;
                 }
             }
             PhoneState::AppActive => {
+                last_capture_was_desktop = false;
                 let has_app_frame = frame_coord.active_app_has_frame();
                 let has_overlay = toast_text.is_some() || hold_prog.is_some();
 

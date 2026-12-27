@@ -109,6 +109,14 @@ pub fn launch_game(layout: &RuntimeLayout, req: &LauncherState, locale: &str) ->
         }
     }
 
+    // Set the initial visual mode on the game child before its first phone draw.
+    if phone_enabled && layout.phone_exe.is_file() {
+        let native = std::fs::read_to_string(layout.phone_config_path.with_extension("last-ui"))
+            .is_ok_and(|s| s.trim() == "native");
+        cmd.env("LARP_PHONE_MODE", if native { "native" } else { "vice" });
+    } else {
+        cmd.env_remove("LARP_PHONE_MODE");
+    }
     let preset = req.normalized_preset();
     cmd.arg("run").arg(&game_exe).arg("--execute");
     if preset == "series-s" {

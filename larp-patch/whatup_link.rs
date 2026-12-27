@@ -24,7 +24,12 @@ pub const SMS_ID: u32 = 0xde4c1007;
 pub const MAX: usize = 128;
 // V3 adds an independent, expiring count. No reminder text, IDs or pointers cross processes.
 const REMINDER_CELL: usize = MAX + 2;
-const BYTES: usize = (REMINDER_CELL + 1) * 8;
+// Control lifetime belongs to Larp. Neither heartbeat nor frame expiry changes this word.
+const MODE_CELL: usize = REMINDER_CELL + 1;
+const NATIVE: u64 = 1;
+const VICE: u64 = 2;
+const VICE_APP: u64 = 3;
+const BYTES: usize = (MODE_CELL + 1) * 8;
 const COUNT_TTL_MS: u32 = 1000;
 pub fn request(id: u32) -> u64 {
     (now() << 35) | ((id as u64) << 3) | REQUEST
@@ -39,7 +44,7 @@ pub fn fresh(v: u64) -> bool {
 pub struct Link(usize, usize);
 impl Link {
     pub fn map(pid: u32, create: bool) -> Option<Self> {
-        let name: Vec<_> = format!("Local\\VicePhone.Apps.3.{pid}\0")
+        let name: Vec<_> = format!("Local\\VicePhone.Apps.4.{pid}\0")
             .encode_utf16()
             .collect();
         // SAFETY: nul-terminated name, one page-aligned atomic, retained until Drop.
@@ -67,6 +72,7 @@ impl Link {
             let link = Self(view.Value as usize, h as usize);
             if create {
                 link.word().store(0, Ordering::Release);
+                link.cell(MODE_CELL).store(0, Ordering::Release);
                 link.cell(1).store(0, Ordering::Release);
                 link.cell(REMINDER_CELL).store(0, Ordering::Release);
             }
@@ -78,10 +84,37 @@ impl Link {
         unsafe { &*(self.0 as *const AtomicU64) }
     }
     fn cell(&self, n: usize) -> &AtomicU64 {
-        assert!(n <= REMINDER_CELL);
+        assert!(n <= MODE_CELL);
         // SAFETY: both sides map BYTES and use aligned 64-bit atomic cells.
         unsafe { &*((self.0 as *const AtomicU64).add(n)) }
     }
+    pub fn selected(&self) -> Option<bool> {
+        match self.cell(MODE_CELL).load(Ordering::Acquire) {
+            NATIVE => Some(false),
+            VICE | VICE_APP => Some(true),
+            _ => None,
+        }
+    }
+
+    pub fn initialize_mode(&self, vice: bool) {
+        let _ = self.cell(MODE_CELL).compare_exchange(
+            0, if vice { VICE } else { NATIVE }, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    pub fn select(&self, vice: bool) {
+        self.cell(MODE_CELL).store(if vice { VICE } else { NATIVE }, Ordering::Release);
+    }
+
+    pub fn app_active(&self) -> bool {
+        self.cell(MODE_CELL).load(Ordering::Acquire) == VICE_APP
+    }
+
+    pub fn set_app_active(&self, active: bool) {
+        let (from, to) = if active { (VICE, VICE_APP) } else { (VICE_APP, VICE) };
+        // Never reverse a concurrent native selection.
+        let _ = self.cell(MODE_CELL).compare_exchange(from, to, Ordering::AcqRel, Ordering::Acquire);
+    }
+
     // One atomic snapshot: low 32 bits are count + 1 (zero means unavailable).
     // Upper bits are the sample time in milliseconds, modulo 2^32.
     pub fn publish_reminder_count(&self, count: Option<u32>, at_ms: u64) {
@@ -184,4 +217,26 @@ fn whatup_reminder_snapshot_distinguishes_empty_missing_and_expired() {
     }
     writer.publish_reminder_count(None, t);
     assert_eq!(reader.reminder_count(t), None);
+}
+
+#[cfg(test)]
+#[test]
+fn whatup_selection_survives_writer_loss_and_reconnect() {
+    let pid = std::process::id() ^ 0x1000_0000;
+    let game = Link::map(pid, true).unwrap();
+    assert_eq!(game.selected(), None);
+    game.initialize_mode(true);
+    let host = Link::map(pid, false).unwrap();
+    host.set_app_active(true);
+    assert!(game.app_active());
+    drop(host);
+    assert_eq!(game.selected(), Some(true));
+    game.select(false);
+    let host = Link::map(pid, false).unwrap();
+    host.initialize_mode(true);
+    host.set_app_active(true);
+    assert_eq!(host.selected(), Some(false));
+    game.select(true);
+    assert_eq!(host.selected(), Some(true));
+    assert!(!host.app_active());
 }

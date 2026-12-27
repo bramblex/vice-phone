@@ -18,10 +18,10 @@ index 901e15f14..c0a830e83 100644
  
      // Native PlayStation button prompts (Cross / Circle / Square / Triangle / L1-R2 / Touchpad)
 diff --git a/crates/larp-core/src/lib.rs b/crates/larp-core/src/lib.rs
-index 0f20efe23..3665e3d16 100644
+index 0f20efe23..e7ed92924 100644
 --- a/crates/larp-core/src/lib.rs
 +++ b/crates/larp-core/src/lib.rs
-@@ -33,3 +33,111 @@ pub use policy::{PolicyError, ensure_outside_repo};
+@@ -33,3 +33,118 @@ pub use policy::{PolicyError, ensure_outside_repo};
  
  /// Native ultrawide output selected and verified by the runner before GPU startup.
  pub static NATIVE_OUTPUT: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
@@ -64,7 +64,15 @@ index 0f20efe23..3665e3d16 100644
 +    PHONE_HIJACK_START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
 +}
 +
-+static PHONE_TOGGLE_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++// Process-local authority, backed by the PID-scoped Vice Phone control mapping.
++// None = no phone host requested. A stopped writer cannot revoke a selected mode.
++pub static PHONE_MODE: std::sync::OnceLock<fn() -> Option<bool>> = std::sync::OnceLock::new();
++
++pub fn vice_phone_selected() -> Option<bool> {
++    PHONE_MODE.get().and_then(|read| read())
++}
++
++static PHONE_TOGGLE_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 +
 +// Updated only by the title input mapper. Offscreen RT activity cannot renew it.
 +static PHONE_CONTEXT_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -85,13 +93,11 @@ index 0f20efe23..3665e3d16 100644
 +}
 +
 +pub fn reserve_phone_toggle(active: bool) {
-+    let until = if active { phone_hijack_now_ms() + 100 } else { 0 };
-+    PHONE_TOGGLE_UNTIL.store(until, std::sync::atomic::Ordering::Release);
++    PHONE_TOGGLE_ENABLED.store(active, std::sync::atomic::Ordering::Release);
 +}
 +
 +pub fn phone_toggle_reserved() -> bool {
-+    let until = PHONE_TOGGLE_UNTIL.load(std::sync::atomic::Ordering::Acquire);
-+    until != 0 && phone_hijack_now_ms() < until && phone_context_active()
++    PHONE_TOGGLE_ENABLED.load(std::sync::atomic::Ordering::Acquire) && phone_context_active()
 +}
 +
 +/// The desktop returns B to the game while still supplying the phone texture.
@@ -115,6 +121,7 @@ index 0f20efe23..3665e3d16 100644
 +}
 +
 +pub fn phone_input() -> PhoneInput {
++    if vice_phone_selected() == Some(false) { return PhoneInput::Game; }
 +    let value = PHONE_INPUT_LEASE.load(std::sync::atomic::Ordering::Acquire);
 +    if value == 0 || phone_hijack_now_ms() >= value >> 2 || !phone_context_active() {
 +        return PhoneInput::Game;
@@ -134,7 +141,7 @@ index 0f20efe23..3665e3d16 100644
 +    phone_input() != PhoneInput::Game
 +}
 diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
-index dc6501bce..61c495382 100644
+index dc6501bce..cfa172824 100644
 --- a/crates/larp-gpu/src/barriers.rs
 +++ b/crates/larp-gpu/src/barriers.rs
 @@ -305,7 +305,7 @@ pub(crate) struct Texture {
@@ -154,7 +161,7 @@ index dc6501bce..61c495382 100644
          #[cfg(feature = "diagnostics")]
          recorded(list, stats::SITE_TITLE);
          for &g in &taken.globals {
-@@ -4669,6 +4670,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+@@ -4669,13 +4670,15 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
                      #[cfg(feature = "diagnostics")]
                      crate::passes::by(stats::SITE_TITLE);
                      zero_textures(list, read);
@@ -162,7 +169,6 @@ index dc6501bce..61c495382 100644
                      #[cfg(feature = "diagnostics")]
                      recorded(list, stats::SITE_TITLE);
                      mark_dirty(list, DIRTY_ALL);
-@@ -4675,7 +4677,8 @@
                      false
                  } else {
 +                    let phone = crate::phone_stream::needs_phone_pass(&read.textures);
@@ -926,7 +932,7 @@ index 8dcde84b6..5f65d3df8 100644
      // Diagnostics: the pass recorder's frame, triggers and saves.
      #[cfg(feature = "diagnostics")]
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index a9f32d4ce..c1400c048 100644
+index a9f32d4ce..f985c87fb 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
 @@ -347,6 +347,13 @@ const DEVICES: usize = PADS + 2;
@@ -979,17 +985,22 @@ index a9f32d4ce..c1400c048 100644
              let asked = Instant::now();
              let mut source = lock(&self.source);
              let wait = asked.elapsed();
-@@ -1644,6 +1657,9 @@ impl Hub {
+@@ -1644,6 +1657,14 @@ impl Hub {
          };
          #[cfg(feature = "diagnostics")]
          let keys = record_keys(keys);
 +        let phone = larp_core::phone_input();
 +        let mut keys = keys;
-+        lock(&self.phone_filter).sample(&mut pads, None, &mut keys, phone, larp_core::phone_toggle_reserved());
++        {
++            let mut filter = lock(&self.phone_filter);
++            let reserved = larp_core::phone_toggle_reserved() && host::focused();
++            filter.sample_toggle(&pads, &keys, reserved);
++            filter.sample(&mut pads, None, &mut keys, phone, reserved);
++        }
          let keys = perf_key(keys);
          // Neutralise mapped mouse buttons as well as host keys/pads while
          // the settings overlay or pipeline prewarm owns input.
-@@ -1651,7 +1667,7 @@ impl Hub {
+@@ -1651,7 +1672,7 @@ impl Hub {
          let events = {
              let mut state = self.state();
              let (events, switched_from) =
@@ -998,7 +1009,7 @@ index a9f32d4ce..c1400c048 100644
              // Write the stop-rumble while still holding `state` so a concurrent
              // `set_rumble` cannot race and overwrite `(0, 0)` on `old_slot`.
              if let Some(old_slot) = switched_from {
-@@ -1706,8 +1722,9 @@ impl State {
+@@ -1706,8 +1727,9 @@ impl State {
          pads: [Option<PadState>; PADS],
          keys: Vec<KeyState>,
          blocked: bool,
@@ -1009,7 +1020,7 @@ index a9f32d4ce..c1400c048 100644
      }
  
      fn poll_with_inputs(
-@@ -1717,6 +1734,7 @@ impl State {
+@@ -1717,6 +1739,7 @@ impl State {
          pad_inputs: [Option<LastInput>; PADS],
          mut keys: Vec<KeyState>,
          blocked: bool,
@@ -1017,7 +1028,7 @@ index a9f32d4ce..c1400c048 100644
      ) -> (Vec<Event>, Option<usize>) {
          let now = now();
          let mut events = std::mem::take(&mut self.pending);
-@@ -1895,6 +1913,7 @@ impl State {
+@@ -1895,6 +1918,7 @@ impl State {
              if gym_active && pad.is_some() { self.taps[slot].preserve_analog_triggers(typed, &mut keys); }
              let pad = pad.map(|p| {
                  let mut result = with_puzzle_keys(p, &keys, puzzle_active);
@@ -1025,7 +1036,7 @@ index a9f32d4ce..c1400c048 100644
                  if gym_active {
                      result.left_trigger = result.left_trigger.max(p.left_trigger);
                      result.right_trigger = result.right_trigger.max(p.right_trigger);
-@@ -1992,7 +2011,7 @@ mod connection_tests {
+@@ -1992,7 +2016,7 @@ mod connection_tests {
          devices: &[Device; DEVICES],
          pads: [Option<PadState>; PADS],
      ) -> Vec<(usize, bool)> {
@@ -1034,7 +1045,7 @@ index a9f32d4ce..c1400c048 100644
          events
              .iter()
              .map(|e| (e.device, e.current & STATUS_CONNECTED != 0))
-@@ -2747,7 +2766,13 @@ extern "system" fn reading_device(this: *const Reading, out: *mut *const Device)
+@@ -2747,7 +2771,13 @@ extern "system" fn reading_device(this: *const Reading, out: *mut *const Device)
  }
  extern "system" fn key_count(this: *const Reading) -> u32 {
      match &reading(this).value {
@@ -1049,7 +1060,7 @@ index a9f32d4ce..c1400c048 100644
          Value::Pad(_) => 0,
      }
  }
-@@ -2758,6 +2783,18 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
+@@ -2758,6 +2788,18 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
      if out.is_null() {
          return 0;
      }
@@ -1068,7 +1079,7 @@ index a9f32d4ce..c1400c048 100644
      let n = keys.len().min(count as usize);
      // SAFETY: the title passes room for `count` keys.
      unsafe { std::ptr::copy_nonoverlapping(keys.as_ptr(), out, n) };
-@@ -2766,8 +2803,10 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
+@@ -2766,8 +2808,10 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
  extern "system" fn gamepad_state(this: *const Reading, out: *mut PadState) -> bool {
      match &reading(this).value {
          Value::Pad(state) if !out.is_null() => {
@@ -1080,7 +1091,7 @@ index a9f32d4ce..c1400c048 100644
              true
          }
          _ => false,
-@@ -4184,3 +4223,124 @@ mod playstation_source_tests {
+@@ -4184,3 +4228,124 @@ mod playstation_source_tests {
          reset();
      }
  }
