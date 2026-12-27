@@ -2,6 +2,7 @@
 
 mod launch;
 mod layout;
+mod shortcut_icon;
 mod win_shell;
 
 use std::path::PathBuf;
@@ -236,12 +237,7 @@ fn main() {
                         let st = layout.load_state();
                         let is_zh = layout.resolve_locale(&st) == LOCALE_ZH_CN;
                         let desc = "Grand Theft Auto VI (LarpCity + Vice Phone)";
-                        match create_desktop_shortcut(
-                            &layout.self_exe,
-                            &layout.self_dir,
-                            desc,
-                            is_zh,
-                        ) {
+                        match create_desktop_shortcut(&layout, desc, is_zh) {
                             Ok(lnk) => {
                                 let _ = webview.evaluate_script(&dispatch_js(
                                     &build_state_payload(&layout),

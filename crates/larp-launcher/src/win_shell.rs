@@ -243,11 +243,22 @@ pub fn check_desktop_shortcut(target_exe: &Path) -> ShortcutStatus {
 /// Creates or overwrites `<Desktop>\Grand Theft Auto VI.lnk` pointing directly to `Launcher.exe`
 /// (zero `.vbs`, zero `.cmd`, zero console window).
 pub fn create_desktop_shortcut(
-    target_exe: &Path,
-    work_dir: &Path,
+    layout: &crate::layout::RuntimeLayout,
     description: &str,
     is_zh: bool,
 ) -> Result<PathBuf, String> {
+    let target_exe = &layout.self_exe;
+    let work_dir = &layout.self_dir;
+    let game_dir = layout.read_game_dir(&layout.larp);
+    if !crate::layout::RuntimeLayout::is_valid_game_dir(&game_dir) {
+        return Err(if is_zh { "请先选择有效的游戏目录" } else { "Select a valid game folder first" }.into());
+    }
+    let icon = crate::shortcut_icon::prepare(Path::new(&game_dir), &layout.phone_data_dir)
+        .map_err(|e| if is_zh {
+            format!("无法从游戏目录创建桌面图标：{e}")
+        } else {
+            format!("Could not create a desktop icon from the game folder: {e}")
+        })?;
     let lnk_path = desktop_shortcut_path().ok_or_else(|| {
         if is_zh { "无法定位系统桌面目录" } else { "Failed to locate Desktop folder" }.to_string()
     })?;
@@ -270,7 +281,10 @@ pub fn create_desktop_shortcut(
         let desc_h = HSTRING::from(description);
         let _ = link.SetDescription(&desc_h);
 
-        let _ = link.SetIconLocation(PCWSTR(target_w.as_ptr()), 0);
+        let icon_w = to_wide_null(icon.as_os_str());
+        link.SetIconLocation(PCWSTR(icon_w.as_ptr()), 0).map_err(|e| {
+            if is_zh { format!("无法设置游戏图标：{e}") } else { format!("Failed to set the game icon: {e}") }
+        })?;
 
         let pf: IPersistFile = link.cast().map_err(|e| {
             if is_zh { format!("获取 IPersistFile 失败: {e}") } else { format!("Failed to query IPersistFile: {e}") }
