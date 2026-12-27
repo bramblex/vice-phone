@@ -269,19 +269,21 @@
   /* =========================================================
      4x6 FRAMELESS ICON GRID (Unified Size, Squircle & Filter)
      ========================================================= */
-  /* The native 512×1024 texture supplies x=40..472, y=132..264.
-     Keep the focus ring and page-one navigation outside that live area. */
   .reminders {
-    grid-column:1/-1; grid-row:1; justify-self:center;
-    width:448px; height:140px; transform:translateY(-8px);
-    display:flex; flex-direction:column; align-items:center; justify-content:center;
-    gap:6px; color:white; background:#252335; border:2px solid #ffffff45;
-    border-radius:12px; font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+    grid-column:1/-1; grid-row:1; justify-self:stretch; align-self:stretch;
+    display:flex; align-items:center; gap:18px; margin:5px 4px 8px; padding:0 22px;
+    color:white; border:2px solid #ffffff38; border-radius:22px;
+    background:linear-gradient(112deg,#442544ec,#1b1831ec 74%);
+    box-shadow:0 6px 16px #09041c40;
   }
   .reminders[hidden] { display:none }
-  .reminders.focused { border-color:var(--vice-gold,#ffda7d); box-shadow:0 0 0 2px #ffca6766 }
-  .reminders strong { font-size:21px }
-  .reminders small { font-size:17px; color:#e5def3 }
+  .reminders.focused { border-color:var(--vice-gold); box-shadow:0 0 0 2px #ffca6766 }
+  .reminders svg { width:50px; height:50px; padding:10px; border-radius:16px;
+    background:linear-gradient(140deg,#ff738e,#aa48c7) }
+  .reminders strong { display:block; font-size:22px }
+  .reminders small { display:block; font-size:18px; margin-top:4px; color:#efe4fa }
+  .reminders::after { content:""; width:10px; height:10px; margin-left:auto;
+    border:solid #ffffff9c; border-width:2px 2px 0 0; transform:rotate(45deg) }
   .icon-box.stock svg { width:100%; height:100%; filter:none }
   #d-player {
     grid-row:6; grid-column:1/-1; justify-self:stretch; margin:0 4px;
@@ -1178,7 +1180,10 @@
 
   <div class="home-layout">
   <div class="reminders" id="d-reminders" hidden>
-    <strong id="d-rem-title"></strong><small id="d-rem-sub"></small>
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 21q2 2 4 0M12 2v1"/>
+    </svg>
+    <div><strong id="d-rem-title"></strong><small id="d-rem-sub"></small></div>
   </div>
   <div class="grid-wrap" id="d-grid"></div>
   <div class="mini-music" id="d-player">
@@ -1673,7 +1678,13 @@
     $('d-player').classList.toggle('focused', Boolean(tiles[focus]?.is_music));
     const en = st.locale === 'en-US';
     $('d-rem-title').textContent = en ? 'Reminders' : '提醒事项';
-    $('d-rem-sub').textContent = en ? 'Confirm to open in-game reminders' : '按确认键查看游戏提醒';
+    const count = st.reminder_count;
+    let summary = en ? 'Open in-game reminders' : '查看游戏提醒';
+    if (Number.isInteger(count) && count >= 0) {
+      if (count === 0) summary = en ? 'No Notifications' : '无通知';
+      else summary = en ? (count === 1 ? '1 Notification' : count + ' Notifications') : count + ' 条通知';
+    }
+    $('d-rem-sub').textContent = summary;
     const focusedTile = remActive ? null : tiles[focus];
     const longNativeName = t => t?.id?.startsWith('system:native:') && t.name?.length > 10;
     $('d-focus-name').classList.toggle('native-long', !!longNativeName(focusedTile));

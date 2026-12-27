@@ -94,12 +94,6 @@ const FLAG_SEQLOCK: u32 = 1 << 4;
 const FLAG_TRIPLE_BUFFER: u32 = 1 << 5;
 const FLAG_DESKTOP_BACK: u32 = 1 << 6;
 const FLAG_KBM_CANCEL: u32 = 1 << 7;
-const FLAG_NATIVE_REMINDERS: u32 = 1 << 8;
-
-fn native_reminders(flags: u32, width: u32, height: u32, flip_y: bool) -> bool {
-    let required = FLAG_DESKTOP_BACK | FLAG_NATIVE_REMINDERS;
-    flags & required == required && (width, height) == (512, 1024) && !flip_y
-}
 const TRIPLE_BUFFER_SLOTS: usize = 3;
 const SLOT_NONE: u32 = u32::MAX;
 // Last-resort expiry if Present stops entirely. Every normal Present consumes one grant.
@@ -338,7 +332,6 @@ struct NativePhoneFrame {
 // Only the most recent desktop upload may be replayed. The ring is owned
 // by PhoneStreamState and cannot rotate while the stream mutex is held.
 struct DesktopUpload {
-    native_reminders: bool,
     slot: usize,
     at_ms: u64,
     width: u32,
@@ -710,7 +703,6 @@ impl PhoneStreamState {
         self.resume_desktop = cover;
         let replay = cover || (returning && self.shm.as_ref()
             .and_then(|m| read_shm_header(m.ptr, m.size)).is_some_and(|h| h.frame_seq == 0));
-        let mut keep_reminders = false;
         let slot_idx = if replay {
             let Some(h) = self.shm.as_ref().and_then(|m| read_shm_header(m.ptr, m.size)) else {
                 self.desktop_upload = None;
@@ -729,7 +721,6 @@ impl PhoneStreamState {
                 return false;
             }
             if cover { last.at_ms = now_ms; } else { self.resume_desktop = true; }
-            keep_reminders = last.native_reminders;
             last.slot
         } else {
             // Pull / refresh frame source before touching GPU upload ring.
@@ -779,7 +770,6 @@ impl PhoneStreamState {
                                 return false;
                             };
                             let flip_y = cfg.flip_y ^ ((flags & FLAG_FLIP_Y) != 0);
-                            keep_reminders = native_reminders(flags, width, height, flip_y);
                             // SAFETY: slot is exclusively pinned via `reading_slot`, and `offset + len <= mapping.size` was validated.
                             let src_pixels = unsafe { std::slice::from_raw_parts(mapping.ptr.add(offset), len) };
                             pack_frame(
@@ -803,7 +793,6 @@ impl PhoneStreamState {
                                 return false;
                             };
                             let flip_y = cfg.flip_y ^ ((frame.flags & FLAG_FLIP_Y) != 0);
-                            keep_reminders = native_reminders(frame.flags, frame.width, frame.height, flip_y);
                             pack_frame(
                                 &frame.pixels,
                                 frame.width,
@@ -828,7 +817,6 @@ impl PhoneStreamState {
             self.desktop_upload = self.input_flags()
                 .filter(|flags| flags & FLAG_DESKTOP_BACK != 0)
                 .map(|_| DesktopUpload {
-                    native_reminders: keep_reminders,
                     slot: slot_idx, at_ms: now_ms, width: dst_w, height: dst_h,
                     format: footprint_format, pitch: footprint.Footprint.RowPitch,
                 });
@@ -880,7 +868,7 @@ impl PhoneStreamState {
         };
 
         if cfg.mode == StreamMode::Shm {
-            if !phone_home::copy_if_home(list, &host.device, &to_copy, &dst_loc, &src_loc, &footprint, keep_reminders) {
+            if !phone_home::copy_if_home(list, &host.device, &to_copy, &dst_loc, &src_loc, &footprint) {
                 return false;
             }
         } else {
@@ -2403,7 +2391,7 @@ mod tests {
 
     #[test]
     fn phone_stream_handoff_requires_recent_matching_desktop_upload() {
-        let last = DesktopUpload { native_reminders: true, slot: 0, at_ms: 50, width: 512, height: 1024,
+        let last = DesktopUpload { slot: 0, at_ms: 50, width: 512, height: 1024,
             format: DXGI_FORMAT_R8G8B8A8_UNORM, pitch: 2048 };
         assert!(last.matches(95, 512, 1024, last.format, 2048));
         assert!(!last.matches(351, 512, 1024, last.format, 2048));
@@ -2657,15 +2645,4 @@ mod tests {
         assert_eq!(panel.rows[0].spans[0].text, "[红果短剧]");
         assert_eq!(panel.rows[0].spans[1].text, line1);
     }
-}
-
-#[test]
-fn phone_stream_native_reminders_require_first_page_desktop() {
-    let both = FLAG_DESKTOP_BACK | FLAG_NATIVE_REMINDERS;
-    assert!(native_reminders(both, 512, 1024, false));
-    for f in [0, FLAG_DESKTOP_BACK, FLAG_NATIVE_REMINDERS] {
-        assert!(!native_reminders(f, 512, 1024, false));
-    }
-    assert!(!native_reminders(both, 512, 1024, true));
-    assert!(!native_reminders(both, 256, 512, false));
 }

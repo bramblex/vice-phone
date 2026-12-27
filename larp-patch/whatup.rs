@@ -327,8 +327,37 @@ fn unique(rows: &[Tile], id: u32) -> Option<Tile> {
     matches.next().is_none().then_some(first)
 }
 fn snapshot(h: usize) -> Option<Vec<Tile>> {
-    grid(h, 0x28).or_else(|| grid(h, 0x30))
+    grid(h, 0x28)
 }
+// Title 1.0.2.1: h is the UiHomeScreenApp payload (root + 8).
+// +0x28 is the icon grid. +0x30 is _notificationsList. Never infer the
+// second list from icon dots, nor read the contents of a reminder.
+fn reminder_count(h: usize) -> Option<u32> {
+    let list = read::<usize>(h.checked_add(0x30)?)?;
+    if class(list)? != 0x847b8fc4 {
+        return None;
+    }
+    let meta = read::<[u32; 2]>(list + 16)?;
+    let count = meta[0];
+    let storage = read::<usize>(list + 8)?;
+    if count > 0 {
+        if class(storage)? != 0xe4bf15e8 {
+            return None;
+        }
+        let [length, capacity] = read::<[u32; 2]>(storage + 8)?;
+        if count > length || length > capacity {
+            return None;
+        }
+        let first = read::<usize>(storage + 40)?;
+        if class(first)? != 0x3300f2b0 || class(read::<usize>(first + 8)?)? != 0x3233d6b0 {
+            return None;
+        }
+    }
+    (read::<[u32; 2]>(list + 16)? == meta
+        && read::<usize>(list + 8)? == storage
+        && read::<usize>(h + 0x30)? == list).then_some(count)
+}
+
 static REFRESH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn publish_grid(l: &Link) {
     if !larp_core::phone_context_active() {
@@ -343,7 +372,9 @@ fn publish_grid(l: &Link) {
     {
         return;
     }
-    if let Some(rows) = home().and_then(snapshot) {
+    let current = home();
+    l.publish_reminder_count(current.and_then(reminder_count), time);
+    if let Some(rows) = current.and_then(snapshot) {
         let ids: Vec<_> = rows
             .iter()
             .filter(|t| unique(&rows, t.id).is_some())
@@ -471,6 +502,35 @@ fn enqueue(kind: u32, slot: u32, value: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whatup_native_reminder_list_counts_only_valid_rows() {
+        let list_class = [0u64, 0, 0, 0x847b8fc4];
+        let store_class = [0u64, 0, 0, 0xe4bf15e8];
+        let wrap_class = [0u64, 0, 0, 0x3300f2b0];
+        let item_class = [0u64, 0, 0, 0x3233d6b0];
+        let item = [item_class.as_ptr() as u64];
+        let mut wrapper = [wrap_class.as_ptr() as u64, item.as_ptr() as u64];
+        let w = wrapper.as_ptr() as u64;
+        let store = [store_class.as_ptr() as u64, (2u64 << 32) | 2, 0, 0, 0, w, w];
+        let mut list = [list_class.as_ptr() as u64, store.as_ptr() as u64, 0];
+        let mut h = [0u64; 7];
+        h[6] = list.as_ptr() as u64;
+        let count = || reminder_count(std::hint::black_box(&h).as_ptr() as usize);
+        for n in 0..=2 {
+            list[2] = (3 << 32) | n;
+            std::hint::black_box(&list);
+            assert_eq!(count(), Some(n as u32));
+        }
+        list[2] = 3;
+        std::hint::black_box(&list);
+        assert_eq!(count(), None);
+        list[2] = 1;
+        wrapper[1] = 0;
+        std::hint::black_box((&wrapper, &list));
+        assert_eq!(count(), None);
+        assert_eq!(reminder_count(0), None);
+    }
 
     #[test]
     fn whatup_derived_screen_returns_to_cached_inactive_state() {

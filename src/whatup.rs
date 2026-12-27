@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 pub(super) struct Inbox {
     armed: Option<u32>,
     pub(super) rows: Vec<u64>,
+    pub(super) reminder_count: Option<u32>,
     refresh: u64,
     pending: Option<(Link, u64)>,
 }
@@ -27,10 +28,10 @@ impl Inbox {
             return false;
         }
         self.refresh = current + 200;
-        let Some(rows) = pid
-            .and_then(|p| Link::map(p, false))
-            .and_then(|l| l.catalog())
-        else {
+        let link = pid.and_then(|p| Link::map(p, false));
+        // A reminder update need not change a single app or badge.
+        self.reminder_count = link.as_ref().and_then(|l| l.reminder_count(now()));
+        let Some(rows) = link.and_then(|l| l.catalog()) else {
             return false;
         };
         if rows == self.rows {
@@ -140,6 +141,26 @@ pub(super) fn tile(row: u64, locale: &str) -> OsTileDto {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reminder_count_updates_without_changing_grid_or_badges() {
+        let pid = std::process::id() ^ 0x3000_0000;
+        let game = Link::map(pid, true).unwrap();
+        let mut inbox = Inbox::default();
+        game.publish(&[u64::from(SMS_ID) | (1 << 32)]);
+        assert!(inbox.update(Some(pid)));
+        assert_eq!(inbox.reminder_count, None);
+        for count in [Some(0), Some(1), Some(3), None] {
+            game.publish_reminder_count(count, now());
+            inbox.refresh = 0;
+            assert!(!inbox.update(Some(pid)));
+            assert_eq!(inbox.reminder_count, count);
+            assert_eq!(inbox.rows[0] >> 32, 1);
+        }
+        game.publish_reminder_count(Some(2), now() - 2000);
+        inbox.refresh = 0;
+        inbox.update(Some(pid));
+        assert_eq!(inbox.reminder_count, None);
+    }
     #[test]
     fn localized_native_labels_keep_brand_names() {
         for (id, zh, en) in [

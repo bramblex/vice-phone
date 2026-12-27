@@ -10,7 +10,7 @@
 
 **Desktop widgets** · The bottom row opens Music. Each app can replace its icon with a 2×1 or 4×1 widget by adding `"widget": {"columns": 2}` or `"widget": {"columns": 4}` to `app.json`. Call `window.larpPhoneApp.setWidget("2 / 5 done")` to update the status line. [Widget example](examples/static-notes/) · [Protocol](docs/widgets.md)
 
-**Native apps on LarpCity** · The Vice desktop lists the apps currently available on the in-game phone. WhatUp opens the inbox. Open the game’s phone settings under Settings → System → In-game Phone Settings when available. The first page displays the game’s own Reminders card. App badges and Vice notifications do not determine its contents or count. On the first page, press Up from the first row of icons to focus the Reminders widget, then confirm to open the game's reminder panel. Down returns to the original icon. Other native shortcuts follow your installed apps and Vice settings. Use Q/E or LB/RB to switch pages. The game controls native screens. Back out to the phone home to return to Vice. Unavailable icons may change with the character or scene.
+**Native apps on LarpCity** · The Vice desktop lists the apps currently available on the in-game phone. WhatUp opens the inbox. Open the game’s phone settings under Settings → System → In-game Phone Settings when available. Vice draws the first-page Reminders card using the native notification count supplied by Larp. If the count is unavailable, the card still opens the game’s reminder panel. App badges and Vice notifications do not determine its contents or count. On the first page, press Up from the first row of icons to focus the Reminders widget, then confirm to open the game's reminder panel. Down returns to the original icon. Other native shortcuts follow your installed apps and Vice settings. Use Q/E or LB/RB to switch pages. The game controls native screens. Back out to the phone home to return to Vice. Unavailable icons may change with the character or scene.
 
 WebView2-unified in-game smartphone OS, native zero-console GUI Launcher (`Launcher.exe`), and **Vice Phone App** (`.lpa`) ecosystem for **GTA VI (LarpCity)**.
 
@@ -84,7 +84,7 @@ Back up saves before upgrading. Extract the LarpCity bundle to an empty folder. 
 
 **桌面小组件** · 选中末行可打开音乐播放器。应用可在 `app.json` 中加入 `"widget": {"columns": 2}` 或 `"widget": {"columns": 4}`，用 2×1 或 4×1 组件替代原图标。调用 `window.larpPhoneApp.setWidget("已完成 2 / 5 项")` 更新状态行。[组件示例](examples/static-notes/) · [协议说明](docs/widgets.md)
 
-**LarpCity 原生应用** · Vice 桌面会列出游戏手机当前可用的应用。「聊么」直达短信列表。游戏开放原生手机设置后，可从「设置 → 系统 → 原生手机设置」进入。首页直接显示游戏原生的「提醒事项」卡片，内容和条数与应用红点、Vice 通知无关。从首排图标按上选中卡片，确认打开游戏提醒面板，按下回到原图标。其他原生入口排在已安装应用和 Vice 设置之后。用 Q/E 或 LB/RB 翻页。原生页面由游戏控制，逐级返回到手机首页后恢复 Vice。可用图标会随角色或场景变化。
+**LarpCity 原生应用** · Vice 桌面会列出游戏手机当前可用的应用。「聊么」直达短信列表。游戏开放原生手机设置后，可从「设置 → 系统 → 原生手机设置」进入。Vice 根据 Larp 提供的游戏提醒条数绘制首页「提醒事项」卡片。条数与应用红点、Vice 通知无关。暂时读不到条数时仍可打开游戏提醒面板。从首排图标按上选中卡片，确认打开游戏提醒面板，按下回到原图标。其他原生入口排在已安装应用和 Vice 设置之后。用 Q/E 或 LB/RB 翻页。原生页面由游戏控制，逐级返回到手机首页后恢复 Vice。可用图标会随角色或场景变化。
 
 面向 **GTA VI (LarpCity)** 的统一 WebView2 游戏内手机系统、零黑框原生启动器（`Launcher.exe`）与 **Vice Phone App**（`.lpa`）应用生态。
 

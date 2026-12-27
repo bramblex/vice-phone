@@ -8,7 +8,7 @@ use larp_phone_protocol::shm::{HudShmWriter, StatusReader};
 use larp_phone_protocol::{
     AppCapabilities, AppProfile, AppRuntime, AppToPhoneMessage, AudioFocusAction,
     DEFAULT_CTRL_PIPE, DEFAULT_HEIGHT, DEFAULT_HUD_SHM, DEFAULT_STATUS_SHM, DEFAULT_WIDTH,
-    FLAG_DESKTOP_BACK, FLAG_NATIVE_REMINDERS, FLAG_KBM_CANCEL, FLAG_HIJACK_INPUT, FLAG_HUB_READY, HudAnchor, HudOverlayPacket, HudPriority, LOCALE_AUTO,
+    FLAG_DESKTOP_BACK, FLAG_KBM_CANCEL, FLAG_HIJACK_INPUT, FLAG_HUB_READY, HudAnchor, HudOverlayPacket, HudPriority, LOCALE_AUTO,
     LOCALE_EN_US, LOCALE_ZH_CN, LifecycleState, LogicalKey, PHONE_PROTOCOL_VERSION,
     PhoneToAppMessage, normalize_locale_pref, parse_hex_rgb,
 };
@@ -473,16 +473,6 @@ struct ActiveHudNotification {
     expires_at: Instant,
 }
 
-// Keep the game card independent of both app notifications and the native icon dots.
-fn reminder_flag(view: HomeView, tiles: &[OsTileDto], page: usize) -> u32 {
-    if view == HomeView::Desktop && page == 0
-        && tiles.first().is_some_and(|t| t.id == "system:native:ffffffff") {
-        FLAG_NATIVE_REMINDERS
-    } else {
-        0
-    }
-}
-
 struct LiveApp {
     conn_id: u64,
     tx: UnboundedSender<PhoneToAppMessage>,
@@ -600,12 +590,12 @@ pub fn run_phone_loop(
             None
         }
     };
-    let mut reminder_flags = 0;
     let mut active_hud_notif: Option<ActiveHudNotification> = None;
     let mut last_hud_packet: Option<HudOverlayPacket> = None;
     let mut last_hud_sync = Instant::now() - Duration::from_secs(1);
     let mut last_hud_heartbeat = Instant::now() - Duration::from_secs(1);
     let mut inbox = whatup::Inbox::default();
+    let in_game = !opts.always_open && opts.watch_pid.is_some();
     let mut poller = InputPoller::new(opts.always_open, opts.watch_pid);
 
     let mut state = if opts.always_open {
@@ -1333,10 +1323,10 @@ pub fn run_phone_loop(
         let actions = poller.poll(input_mode, now, lpst_wheel_up, lpst_wheel_down, lpst_input_kind);
         if state==PhoneState::PhoneHome && matches!(view, HomeView::Desktop | HomeView::Settings) && !opts.always_open && inbox.due() {
             let initial = inbox.rows.is_empty() && home_focus == 0;
-            let old=build_home_tiles(&resolved_cache,active_locale,&inbox.rows);
+            let old=build_home_tiles(&resolved_cache, active_locale, &inbox.rows, in_game);
             if inbox.update(opts.watch_pid) {
                 settings_ui.update_native_settings(&inbox.rows);
-                let new=build_home_tiles(&resolved_cache,active_locale,&inbox.rows);
+                let new=build_home_tiles(&resolved_cache, active_locale, &inbox.rows, in_game);
                 // The first catalog arrives after the local-only layout. Do not
                 // follow its first placeholder onto a later page.
                 home_focus = if initial {
@@ -1424,7 +1414,7 @@ pub fn run_phone_loop(
                         if phase == KeyPhase::Release {
                             continue;
                         }
-                        let tiles = build_home_tiles(&resolved_cache, active_locale, &inbox.rows);
+                        let tiles = build_home_tiles(&resolved_cache, active_locale, &inbox.rows, in_game);
                         match view {
                             HomeView::Desktop => {
                                 home_focus = home_focus.min(tiles.len() - 1);
@@ -1555,13 +1545,12 @@ pub fn run_phone_loop(
             PhoneState::PhoneHome => {
                 os_webview.set_capture_active(true);
                 if now.saturating_duration_since(last_ui_push) >= Duration::from_millis(50) {
-                    let mut tiles = build_home_tiles(&resolved_cache, active_locale, &inbox.rows);
+                    let mut tiles = build_home_tiles(&resolved_cache, active_locale, &inbox.rows, in_game);
                     if !tiles.is_empty() && home_focus >= tiles.len() {
                         home_focus = tiles.len() - 1;
                     }
                     let page = tiles[home_focus].cell.page;
                     let pages = tiles.last().unwrap().cell.page + 1;
-                    reminder_flags = reminder_flag(view, &tiles, page);
                     let cfg = shared.snapshot_config();
                     let active_prof = cfg.effective_active_profile();
                     if widget_profile != active_prof {
@@ -1602,6 +1591,7 @@ pub fn run_phone_loop(
                         "clock": phone_clock_hhmm(status_sample.and_then(|s| s.game_minutes), opts.always_open),
                         "active_profile": active_prof,
                         "tiles": tiles,
+                        "reminder_count": inbox.reminder_count,
                         "focus": home_focus,
                         "page": page,
                         "total_pages": pages,
@@ -1628,12 +1618,12 @@ pub fn run_phone_loop(
                 }
 
                 if os_webview.copy_latest_frame(&mut frame_buf, &mut last_os_frame_seq) {
-                    frame_coord.publish_os_bgra(&frame_buf, FLAG_HUB_READY | FLAG_HIJACK_INPUT | back_flags | reminder_flags);
+                    frame_coord.publish_os_bgra(&frame_buf, FLAG_HUB_READY | FLAG_HIJACK_INPUT | back_flags);
                     last_heartbeat = now;
                 } else if old_back_flags != back_flags
                     || now.saturating_duration_since(last_heartbeat) >= Duration::from_millis(50)
                 {
-                    frame_coord.refresh_os_heartbeat(back_flags | reminder_flags);
+                    frame_coord.refresh_os_heartbeat(back_flags);
                     last_heartbeat = now;
                 }
             }
@@ -3003,9 +2993,9 @@ impl Default for HomeCell {
     }
 }
 
-fn build_home_tiles(resolved: &[ResolvedApp], locale: &str, native:&[u64]) -> Vec<OsTileDto> {
+fn build_home_tiles(resolved: &[ResolvedApp], locale: &str, native: &[u64], in_game: bool) -> Vec<OsTileDto> {
     let mut tiles = Vec::new();
-    if !native.is_empty() {
+    if in_game {
         let mut reminders = whatup::tile(whatup::REMINDERS as u64, locale);
         reminders.cell.span = HOME_GRID_COLS;
         tiles.push(reminders);
@@ -3316,21 +3306,17 @@ mod tests {
     }
 
     #[test]
-    fn only_the_native_home_card_reserves_reminder_pixels() {
-        for row in [whatup::SMS_ID as u64, (1u64 << 32) | whatup::SMS_ID as u64] {
-            let tiles = build_home_tiles(&[], "zh-CN", &[row]);
-            assert_eq!(reminder_flag(HomeView::Desktop, &tiles, 0), FLAG_NATIVE_REMINDERS);
-            assert_eq!(reminder_flag(HomeView::Desktop, &tiles, 1), 0);
-            assert_eq!(reminder_flag(HomeView::Settings, &tiles, 0), 0);
-            assert_eq!(reminder_flag(HomeView::Music, &tiles, 0), 0);
-        }
-        assert_eq!(reminder_flag(HomeView::Desktop, &[], 0), 0);
+    fn game_reminders_are_available_before_the_first_catalog() {
+        let game = build_home_tiles(&[], "zh-CN", &[], true);
+        assert_eq!(whatup::target(&game[0].id), Some(whatup::REMINDERS));
+        let preview = build_home_tiles(&[], "zh-CN", &[], false);
+        assert!(!preview.iter().any(|t| whatup::target(&t.id) == Some(whatup::REMINDERS)));
     }
 
     #[test]
     fn stock_apps_follow_grid_order_including_whatup_and_badges() {
         let rows = [0xdaaf4950, (1_u64 << 32) | whatup::SMS_ID as u64, 0x12345678];
-        let tiles = build_home_tiles(&[], "en-US", &rows);
+        let tiles = build_home_tiles(&[], "en-US", &rows, true);
         let ids: Vec<_> = tiles[1..4].iter().map(|t| whatup::target(&t.id).unwrap()).collect();
         assert_eq!(ids, rows.map(|r| r as u32));
         assert_eq!(tiles[2].badge_count, 1);
@@ -3341,7 +3327,7 @@ mod tests {
     fn native_settings_only_appear_in_system_and_messages_follow_locale() {
         let rows = [(1u64 << 32) | whatup::SETTINGS_ID as u64, whatup::SMS_ID as u64];
         for (locale, label) in [("zh-CN", "聊么"), ("en-US", "WhatUp")] {
-            let tiles = build_home_tiles(&[], locale, &rows);
+            let tiles = build_home_tiles(&[], locale, &rows, true);
             assert_eq!(tiles[1].name, label);
             assert!(tiles[2].is_settings);
             assert!(!tiles.iter().any(|t| whatup::target(&t.id) == Some(whatup::SETTINGS_ID)));
@@ -3361,7 +3347,7 @@ mod tests {
     fn widget_grid_keeps_six_rows_and_remembers_return_column() {
         use LogicalKey::*;
         let rows: Vec<_> = (1..=36).collect();
-        let tiles = build_home_tiles(&[], "zh-CN", &rows);
+        let tiles = build_home_tiles(&[], "zh-CN", &rows, true);
         assert_eq!(tiles[0].cell.span, 4);
         assert_eq!(tiles[16].cell.row, 4);
         assert!(tiles[17].is_music);

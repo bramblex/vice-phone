@@ -22,7 +22,10 @@ pub fn now() -> u64 {
 pub const REMINDERS: u32 = u32::MAX;
 pub const SMS_ID: u32 = 0xde4c1007;
 pub const MAX: usize = 128;
-const BYTES: usize = (MAX + 2) * 8;
+// V3 adds an independent, expiring count. No reminder text, IDs or pointers cross processes.
+const REMINDER_CELL: usize = MAX + 2;
+const BYTES: usize = (REMINDER_CELL + 1) * 8;
+const COUNT_TTL_MS: u32 = 1000;
 pub fn request(id: u32) -> u64 {
     (now() << 35) | ((id as u64) << 3) | REQUEST
 }
@@ -36,7 +39,7 @@ pub fn fresh(v: u64) -> bool {
 pub struct Link(usize, usize);
 impl Link {
     pub fn map(pid: u32, create: bool) -> Option<Self> {
-        let name: Vec<_> = format!("Local\\VicePhone.Apps.2.{pid}\0")
+        let name: Vec<_> = format!("Local\\VicePhone.Apps.3.{pid}\0")
             .encode_utf16()
             .collect();
         // SAFETY: nul-terminated name, one page-aligned atomic, retained until Drop.
@@ -64,6 +67,8 @@ impl Link {
             let link = Self(view.Value as usize, h as usize);
             if create {
                 link.word().store(0, Ordering::Release);
+                link.cell(1).store(0, Ordering::Release);
+                link.cell(REMINDER_CELL).store(0, Ordering::Release);
             }
             Some(link)
         }
@@ -73,10 +78,25 @@ impl Link {
         unsafe { &*(self.0 as *const AtomicU64) }
     }
     fn cell(&self, n: usize) -> &AtomicU64 {
-        assert!(n < MAX + 2);
+        assert!(n <= REMINDER_CELL);
         // SAFETY: both sides map BYTES and use aligned 64-bit atomic cells.
         unsafe { &*((self.0 as *const AtomicU64).add(n)) }
     }
+    // One atomic snapshot: low 32 bits are count + 1 (zero means unavailable).
+    // Upper bits are the sample time in milliseconds, modulo 2^32.
+    pub fn publish_reminder_count(&self, count: Option<u32>, at_ms: u64) {
+        let value = count.and_then(|n| n.checked_add(1))
+            .map_or(0, |n| (at_ms << 32) | u64::from(n));
+        self.cell(REMINDER_CELL).store(value, Ordering::Release);
+    }
+    pub fn reminder_count(&self, at_ms: u64) -> Option<u32> {
+        let value = self.cell(REMINDER_CELL).load(Ordering::Acquire);
+        if (at_ms as u32).wrapping_sub((value >> 32) as u32) > COUNT_TTL_MS {
+            return None;
+        }
+        (value as u32).checked_sub(1)
+    }
+
     // Single UI writer. Rows contain only a stock id and a notification bit.
     pub fn publish(&self, rows: &[u64]) {
         if rows.len() > MAX {
@@ -145,4 +165,23 @@ mod tests {
         assert!(host.advance(host.get(), DONE));
         assert!(LIMIT > 0 && OPEN != DONE);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn whatup_reminder_snapshot_distinguishes_empty_missing_and_expired() {
+    let pid = std::process::id() ^ 0x2000_0000;
+    let writer = Link::map(pid, true).unwrap();
+    let reader = Link::map(pid, false).unwrap();
+    let t = u64::from(u32::MAX) - 5;
+    assert_eq!(reader.reminder_count(t), None);
+    for n in [0, 1, 7, 0] {
+        writer.publish_reminder_count(Some(n), t);
+        writer.publish(&[u64::from(SMS_ID) | (1 << 32)]);
+        assert_eq!(reader.reminder_count(t + 20), Some(n));
+        assert_eq!(reader.reminder_count(t + 1001), None);
+        assert_eq!(reader.catalog().unwrap().len(), 1);
+    }
+    writer.publish_reminder_count(None, t);
+    assert_eq!(reader.reminder_count(t), None);
 }
