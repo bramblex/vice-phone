@@ -440,6 +440,14 @@
     text-align: center;
     text-shadow: 0 2px 8px rgba(0, 0, 0, 0.96), 0 0 3px rgba(0, 0, 0, 0.95);
   }
+  .tile:has(.tile-name.native-long) { gap: 5px }
+  .tile-name.native-long {
+    font-size: 15px;
+    line-height: 16px;
+    white-space: normal;
+    text-wrap: balance;
+  }
+  .hero-focus-name.native-long { font-size: 20px }
   .tile.focused .tile-name {
     color: #ffffff;
     background: rgba(8, 6, 16, 0.82);
@@ -1667,6 +1675,8 @@
     $('d-rem-title').textContent = en ? 'Reminders' : '提醒事项';
     $('d-rem-sub').textContent = en ? 'Confirm to open in-game reminders' : '按确认键查看游戏提醒';
     const focusedTile = remActive ? null : tiles[focus];
+    const longNativeName = t => t?.id?.startsWith('system:native:') && t.name?.length > 10;
+    $('d-focus-name').classList.toggle('native-long', !!longNativeName(focusedTile));
     $('d-focus-name').textContent = focusedTile ? (focusedTile.name || focusedTile.id) : '';
 
     // Rebuild grid DOM only when page or tile metadata changes (zero icon flicker on focus/lyric ticks)
@@ -1734,7 +1744,7 @@
           detail.textContent = t.subtitle || (en ? 'Open app' : '打开应用');
           nm.append(title, detail);
         } else {
-          nm.className = 'tile-name';
+          nm.className = longNativeName(t) ? 'tile-name native-long' : 'tile-name';
           nm.textContent = t.name || t.id;
         }
         el.appendChild(nm);

@@ -100,21 +100,23 @@ pub(super) fn target(id: &str) -> Option<u32> {
 }
 pub(super) fn tile(row: u64, locale: &str) -> OsTileDto {
     let id = row as u32;
+    // Xbox 1.0.2.1. Chinese labels come from the live home grid. For English
+    // brands use the app name in game help, not the broader chapter heading.
     let (zh, en, color) = match id {
         SMS_ID => ("聊么", "WhatUp", "#0da776"),
         REMINDERS => ("提醒事项", "Reminders", "#8562df"),
-        0xbb08193c => ("飞车兄弟", "Vehicles", "#00a59e"),
-        0xc703db5f => ("坐我行", "Rides", "#423873"),
+        0xbb08193c => ("飞车兄弟", "Scooter Bros", "#00a59e"),
+        0xc703db5f => ("坐我行", "RydeMe", "#423873"),
         0xdaaf4950 => ("联系人", "Contacts", "#13b75e"),
         0x25584db6 => ("相机", "Camera", "#475569"),
-        0x0c727881 => ("元交", "Payments", "#a345ea"),
+        0x0c727881 => ("元交", "BuckMe", "#a345ea"),
         0x00945ad8 => ("健身", "Fitness", "#4567e7"),
         0x1a7e17bc => ("相册", "Gallery", "#f68b43"),
         0x590c3b27 => ("Snapmatic", "Snapmatic", "#f85972"),
         0x6eaf6b7d => ("新闻", "News", "#e44045"),
         0x5e18de2b => ("天气", "Weather", "#139be5"),
-        0x67158214 => ("罪恶城地产", "Real Estate", "#a73978"),
-        0xc55f9698 => ("AI爽窥", "AI Assistant", "#765bea"),
+        0x67158214 => ("罪恶城地产", "Vice City Real Estate", "#a73978"),
+        0xc55f9698 => ("AI爽窥", "WAiNK", "#765bea"),
         _ => ("原生应用", "Native App", "#4779bf"),
     };
     let mut name = tr(locale, zh, en).to_owned();
@@ -138,6 +140,22 @@ pub(super) fn tile(row: u64, locale: &str) -> OsTileDto {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn localized_native_labels_keep_brand_names() {
+        for (id, zh, en) in [
+            (0xbb08193c_u32, "飞车兄弟", "Scooter Bros"),
+            (0xc703db5f, "坐我行", "RydeMe"),
+            (0x25584db6, "相机", "Camera"),
+            (0x0c727881, "元交", "BuckMe"),
+            (0x67158214, "罪恶城地产", "Vice City Real Estate"),
+            (0xc55f9698, "AI爽窥", "WAiNK"),
+        ] {
+            let row = (1u64 << 32) | u64::from(id);
+            assert_eq!(tile(row, "zh-CN").name, zh);
+            assert_eq!(tile(row, "en-US").name, en);
+        }
+    }
+
     #[test]
     fn native_tiles_roundtrip_and_keep_stock_dots() {
         for n in [REMINDERS, SMS_ID, 0xdaaf4950, 0x12345678] {
