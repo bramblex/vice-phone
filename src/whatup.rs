@@ -101,7 +101,7 @@ pub(super) fn tile(row: u64, locale: &str) -> OsTileDto {
     let id = row as u32;
     let (zh, en, color) = match id {
         SMS_ID => ("WhatUp", "WhatUp", "#0da776"),
-        REMINDERS => ("最近提醒", "Reminders", "#8562df"),
+        REMINDERS => ("提醒事项", "Reminders", "#8562df"),
         0xbb08193c => ("飞车兄弟", "Vehicles", "#00a59e"),
         0xc703db5f => ("坐我行", "Rides", "#423873"),
         0xdaaf4950 => ("联系人", "Contacts", "#13b75e"),

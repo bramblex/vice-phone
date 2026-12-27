@@ -8,7 +8,7 @@ use larp_phone_protocol::shm::{HudShmWriter, StatusReader};
 use larp_phone_protocol::{
     AppCapabilities, AppProfile, AppRuntime, AppToPhoneMessage, AudioFocusAction,
     DEFAULT_CTRL_PIPE, DEFAULT_HEIGHT, DEFAULT_HUD_SHM, DEFAULT_STATUS_SHM, DEFAULT_WIDTH,
-    FLAG_DESKTOP_BACK, FLAG_KBM_CANCEL, FLAG_HIJACK_INPUT, FLAG_HUB_READY, HudAnchor, HudOverlayPacket, HudPriority, LOCALE_AUTO,
+    FLAG_DESKTOP_BACK, FLAG_NATIVE_REMINDERS, FLAG_KBM_CANCEL, FLAG_HIJACK_INPUT, FLAG_HUB_READY, HudAnchor, HudOverlayPacket, HudPriority, LOCALE_AUTO,
     LOCALE_EN_US, LOCALE_ZH_CN, LifecycleState, LogicalKey, PHONE_PROTOCOL_VERSION,
     PhoneToAppMessage, normalize_locale_pref, parse_hex_rgb,
 };
@@ -378,7 +378,6 @@ pub enum PhoneCommand {
         priority: HudPriority,
         duration_ms: Option<u64>,
         accent: Option<String>,
-        tag: Option<String>,
     },
     Shutdown,
 }
@@ -455,42 +454,13 @@ struct ActiveHudNotification {
     expires_at: Instant,
 }
 
-// Session-only previews. Never persist notification content or infer a
-// native reminder title from an application's unread indicator.
-#[derive(Debug, Serialize)]
-struct ReminderPreview {
-    source: String,
-    text: String,
-    #[serde(skip)]
-    key: Option<(String, String)>,
-}
-
-#[derive(Default)]
-struct RecentReminders {
-    profile: String,
-    rows: Vec<ReminderPreview>,
-}
-
-impl RecentReminders {
-    fn select_profile(&mut self, profile: &str) {
-        if self.profile != profile {
-            self.rows.clear();
-            self.profile = profile.to_owned();
-        }
-    }
-
-    fn push(&mut self, app: &str, source: &str, title: &str, body: &str, tag: Option<&str>) {
-        let clean = |s: &str| s.trim().chars().filter(|c| !c.is_control()).take(64).collect::<String>();
-        let text = clean(if title.trim().is_empty() { body } else { title });
-        if text.is_empty() { return; }
-        let source = clean(source);
-        let key = tag.filter(|t| !t.trim().is_empty()).map(|t| (clean(app), clean(t)));
-        self.rows.retain(|r| {
-            if key.is_some() { r.key != key }
-            else { r.key.is_some() || r.source != source || r.text != text }
-        });
-        self.rows.insert(0, ReminderPreview { source, text, key });
-        self.rows.truncate(2);
+// Keep the game card independent of both app notifications and the native icon dots.
+fn reminder_flag(view: HomeView, tiles: &[OsTileDto], page: usize) -> u32 {
+    if view == HomeView::Desktop && page == 0
+        && tiles.first().is_some_and(|t| t.id == "system:native:ffffffff") {
+        FLAG_NATIVE_REMINDERS
+    } else {
+        0
     }
 }
 
@@ -611,7 +581,7 @@ pub fn run_phone_loop(
             None
         }
     };
-    let mut recent = RecentReminders::default();
+    let mut reminder_flags = 0;
     let mut active_hud_notif: Option<ActiveHudNotification> = None;
     let mut last_hud_packet: Option<HudOverlayPacket> = None;
     let mut last_hud_sync = Instant::now() - Duration::from_secs(1);
@@ -996,7 +966,7 @@ pub fn run_phone_loop(
                         priority,
                         duration_ms,
                         silent,
-                        tag,
+                        tag: _,
                     } => {
                         let is_fg = active_app_id.as_deref() == Some(app_id.as_str())
                             && state == PhoneState::AppActive;
@@ -1028,8 +998,6 @@ pub fn run_phone_loop(
                                 .as_deref()
                                 .map(HudPriority::from_str_lossy)
                                 .unwrap_or(HudPriority::Normal);
-                            recent.select_profile(&cfg_snap.effective_active_profile());
-                            recent.push(&app_id, &app_name, &title, &body, tag.as_deref());
                             active_hud_notif = Some(ActiveHudNotification {
                                 app_name,
                                 title: title.trim().to_string(),
@@ -1174,7 +1142,6 @@ pub fn run_phone_loop(
                     priority,
                     duration_ms,
                     accent,
-                    tag,
                 } => {
                     let cfg_snap = shared.snapshot_config();
                     let effective_ms = duration_ms
@@ -1196,8 +1163,6 @@ pub fn run_phone_loop(
                         .filter(|&c| c != 0)
                         .or_else(|| resolved_entry.map(|e| parse_hex_rgb(&e.accent)).filter(|&c| c != 0))
                         .unwrap_or(0x00ff_2e93);
-                    recent.select_profile(&cfg_snap.effective_active_profile());
-                    recent.push(app_id.as_deref().unwrap_or(&source_name), &source_name, &title, &body, tag.as_deref());
                     active_hud_notif = Some(ActiveHudNotification {
                         app_name: source_name,
                         title: title.trim().to_string(),
@@ -1568,9 +1533,9 @@ pub fn run_phone_loop(
                     }
                     let page = tiles[home_focus].cell.page;
                     let pages = tiles.last().unwrap().cell.page + 1;
+                    reminder_flags = reminder_flag(view, &tiles, page);
                     let cfg = shared.snapshot_config();
                     let active_prof = cfg.effective_active_profile();
-                    recent.select_profile(&active_prof);
                     if widget_profile != active_prof {
                         widget_text.clear();
                         widget_profile = active_prof.clone();
@@ -1608,7 +1573,6 @@ pub fn run_phone_loop(
                         "game_locale": live_game_locale,
                         "clock": phone_clock_hhmm(status_sample.and_then(|s| s.game_minutes), opts.always_open),
                         "active_profile": active_prof,
-                        "recent_reminders": &recent.rows,
                         "tiles": tiles,
                         "focus": home_focus,
                         "page": page,
@@ -1636,12 +1600,12 @@ pub fn run_phone_loop(
                 }
 
                 if os_webview.copy_latest_frame(&mut frame_buf, &mut last_os_frame_seq) {
-                    frame_coord.publish_os_bgra(&frame_buf, FLAG_HUB_READY | FLAG_HIJACK_INPUT | back_flags);
+                    frame_coord.publish_os_bgra(&frame_buf, FLAG_HUB_READY | FLAG_HIJACK_INPUT | back_flags | reminder_flags);
                     last_heartbeat = now;
                 } else if old_back_flags != back_flags
                     || now.saturating_duration_since(last_heartbeat) >= Duration::from_millis(50)
                 {
-                    frame_coord.refresh_os_heartbeat(back_flags);
+                    frame_coord.refresh_os_heartbeat(back_flags | reminder_flags);
                     last_heartbeat = now;
                 }
             }
@@ -3321,21 +3285,15 @@ mod tests {
     }
 
     #[test]
-    fn recent_reminders_are_scoped_bounded_and_coalesced() {
-        let mut feed = RecentReminders::default();
-        feed.select_profile("one");
-        feed.push("a", "A", "first", "private body", Some("update"));
-        feed.push("b", "B", "", "second", None);
-        feed.push("a", "A", "updated", "private body", Some("update"));
-        assert_eq!(feed.rows.len(), 2);
-        assert_eq!(feed.rows[0].text, "updated");
-        assert_eq!(feed.rows[1].text, "second");
-        assert!(!serde_json::to_string(&feed.rows).unwrap().contains("private"));
-        feed.push("c", "C", "third", "", None);
-        feed.push("c", "C", "third", "", None);
-        assert_eq!(feed.rows[1].text, "updated");
-        feed.select_profile("two");
-        assert!(feed.rows.is_empty());
+    fn only_the_native_home_card_reserves_reminder_pixels() {
+        for row in [whatup::SMS_ID as u64, (1u64 << 32) | whatup::SMS_ID as u64] {
+            let tiles = build_home_tiles(&[], "zh-CN", &[row]);
+            assert_eq!(reminder_flag(HomeView::Desktop, &tiles, 0), FLAG_NATIVE_REMINDERS);
+            assert_eq!(reminder_flag(HomeView::Desktop, &tiles, 1), 0);
+            assert_eq!(reminder_flag(HomeView::Settings, &tiles, 0), 0);
+            assert_eq!(reminder_flag(HomeView::Music, &tiles, 0), 0);
+        }
+        assert_eq!(reminder_flag(HomeView::Desktop, &[], 0), 0);
     }
 
     #[test]

@@ -269,31 +269,20 @@
   /* =========================================================
      4x6 FRAMELESS ICON GRID (Unified Size, Squircle & Filter)
      ========================================================= */
+  /* The native 512×1024 texture supplies x=40..472, y=132..264.
+     Keep the focus ring and page-one navigation outside that live area. */
   .reminders {
-    margin: 5px 4px 8px;
-    padding: 10px 16px;
-    border: 2px solid #ffffff38;
-    border-radius: 21px;
-    background: linear-gradient(115deg,#17172de8,#23182dcc);
-    display:flex; align-items:center; gap:14px;
-    flex:none; color:white;
-    box-shadow:0 5px 14px #07051d40;
+    grid-column:1/-1; grid-row:1; justify-self:center;
+    width:448px; height:140px; transform:translateY(-8px);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:6px; color:white; background:#252335; border:2px solid #ffffff45;
+    border-radius:12px; font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;
   }
-  .reminders[hidden], .reminders small[hidden] { display:none }
-  .reminders.focused { border-color:var(--vice-gold,#ffda7d); background:#37243eed; box-shadow:0 0 0 2px #ffca6766 }
-  .reminders strong { display:block; font-size:21px; line-height:26px }
-  .reminders small { display:block; font-size:17px; line-height:23px; color:#e5def3 }
-  .reminders > svg, .reminders .arrow { flex:none }
-  .rem-copy { min-width:0; flex:1; font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif }
-  .rem-line { display:flex; align-items:baseline; gap:9px; font-size:17px; line-height:24px }
-  .rem-line span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-  .rem-line .source { max-width:36%; flex:none; font-size:15px; color:#dfc6fb; font-weight:600 }
-  .rem-line .message { color:#fff; font-weight:500 }
-  .reminders .arrow { margin-left:auto; width:13px; height:13px; border:solid #ffffffbc; border-width:3px 3px 0 0; transform:rotate(45deg) }
-  .reminders.focused .arrow { border-color:#ffda7d }
-  .reminders { grid-column: 1 / -1; justify-self: stretch; height:110px; padding:16px 20px; margin:0 4px }
+  .reminders[hidden] { display:none }
+  .reminders.focused { border-color:var(--vice-gold,#ffda7d); box-shadow:0 0 0 2px #ffca6766 }
+  .reminders strong { font-size:21px }
+  .reminders small { font-size:17px; color:#e5def3 }
   .icon-box.stock svg { width:100%; height:100%; filter:none }
-  .reminders { grid-row:1 }
   #d-player {
     grid-row:6; grid-column:1/-1; justify-self:stretch; margin:0 4px;
     height:110px; padding:14px 18px; border-radius:21px;
@@ -319,6 +308,7 @@
   .grid-wrap { display:contents }
   .home-layout {
     flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: repeat(4, minmax(0,1fr));
     grid-template-rows: repeat(6, minmax(0,1fr));
@@ -1180,15 +1170,7 @@
 
   <div class="home-layout">
   <div class="reminders" id="d-reminders" hidden>
-    <svg viewBox="0 0 48 48" width="47" height="47" aria-hidden="true">
-      <defs><linearGradient id="petal" x2="1" y2="1"><stop stop-color="#45c4ee"/><stop offset=".54" stop-color="#9567d7"/><stop offset="1" stop-color="#ff689c"/></linearGradient></defs>
-      <circle cx="24" cy="24" r="24" fill="url(#petal)"/>
-      <g fill="white"><ellipse id="leaf" cx="24" cy="13.5" rx="3" ry="7.8"/>
-        <use href="#leaf" transform="rotate(60 24 24)"/><use href="#leaf" transform="rotate(120 24 24)"/>
-        <use href="#leaf" transform="rotate(180 24 24)"/><use href="#leaf" transform="rotate(240 24 24)"/>
-        <use href="#leaf" transform="rotate(300 24 24)"/></g>
-    </svg>
-    <div class="rem-copy"><strong id="d-rem-title"></strong><small id="d-rem-sub"></small><div id="d-rem-lines"></div></div><i class="arrow"></i>
+    <strong id="d-rem-title"></strong><small id="d-rem-sub"></small>
   </div>
   <div class="grid-wrap" id="d-grid"></div>
   <div class="mini-music" id="d-player">
@@ -1660,7 +1642,6 @@
     box.innerHTML='<svg viewBox="0 0 96 96" aria-hidden="true">'+art+'</svg>';
   }
 
-  let lastPreviewKey = null;
   function trackLabel(track) {
     const title = (track.title || track.current_title || track.name || '').trim();
     const artist = (track.artist || '').trim();
@@ -1684,33 +1665,8 @@
     widget.classList.toggle('focused', remActive);
     $('d-player').classList.toggle('focused', Boolean(tiles[focus]?.is_music));
     const en = st.locale === 'en-US';
-    $('d-rem-title').textContent = en ? 'Recent reminders' : '最近提醒';
-    $('d-rem-sub').textContent = remActive ? (en ? 'Confirm to view' : '按确认查看') : (en ? 'View in-game notifications' : '查看游戏通知');
-    const previews = (st.recent_reminders || []).slice(0, 2);
-    for (const tile of tiles) {
-      if (previews.length === 2) break;
-      if (tile.id.startsWith('system:native:') && tile.badge_count > 0) {
-        previews.push({source:tile.name, text:en ? 'Unread activity' : '有未读动态'});
-      }
-    }
-    const lines = $('d-rem-lines');
-    const previewKey = JSON.stringify(previews);
-    if (previewKey !== lastPreviewKey) {
-      lastPreviewKey = previewKey;
-      $('d-rem-sub').hidden = previews.length !== 0;
-      lines.replaceChildren(...previews.map(item => {
-        const row = document.createElement('div');
-        row.className = 'rem-line';
-        const source = document.createElement('span');
-        source.className = 'source';
-        source.textContent = item.source;
-        const message = document.createElement('span');
-        message.className = 'message';
-        message.textContent = item.text;
-        row.append(source, message);
-        return row;
-      }));
-    }
+    $('d-rem-title').textContent = en ? 'Reminders' : '提醒事项';
+    $('d-rem-sub').textContent = en ? 'Confirm to open in-game reminders' : '按确认键查看游戏提醒';
     const focusedTile = remActive ? null : tiles[focus];
     $('d-focus-name').textContent = focusedTile ? (focusedTile.name || focusedTile.id) : '';
 

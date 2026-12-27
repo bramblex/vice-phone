@@ -207,6 +207,8 @@ pub const FLAG_TRIPLE_BUFFER: u32 = 1 << 5;
 pub const FLAG_DESKTOP_BACK: u32 = 1 << 6;
 /// Backspace/RMB requests the native cellphone cancel action on the desktop only.
 pub const FLAG_KBM_CANCEL: u32 = 1 << 7;
+/// LPS1: page one reserves the title's own Reminders card in the native phone texture.
+pub const FLAG_NATIVE_REMINDERS: u32 = 1 << 8;
 pub const TRIPLE_BUFFER_SLOTS: usize = 3;
 pub const SLOT_NONE: u32 = u32::MAX;
 

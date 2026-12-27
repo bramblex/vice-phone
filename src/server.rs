@@ -469,8 +469,6 @@ struct OverlayNotifyReq {
     duration_ms: Option<u64>,
     #[serde(default)]
     accent: Option<String>,
-    #[serde(default)]
-    tag: Option<String>,
 }
 
 async fn api_overlay_notify(
@@ -500,7 +498,6 @@ async fn api_overlay_notify(
         priority,
         duration_ms: req.duration_ms,
         accent: req.accent,
-        tag: req.tag,
     });
     (StatusCode::OK, Json(serde_json::json!({ "ok": true })))
 }

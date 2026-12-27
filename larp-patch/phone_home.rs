@@ -171,6 +171,22 @@ fn transition(cmd: &ID3D12GraphicsCommandList7, res: &ID3D12Resource, from: Usag
     }
 }
 
+// Title 1.0.2.1, 512x1024 RGBA8. The live native card is x32..480,
+// y112..280. Leave its text and icon in the destination; copy only the
+// surrounding Vice UI. Half-open bounds exclude the wallpaper and corners.
+// Never cache this region in an upload slot, even during desktop replay.
+fn desktop_regions() -> [D3D12_BOX; 4] {
+    let rect = |left, top, right, bottom| D3D12_BOX {
+        left, top, right, bottom, front: 0, back: 1,
+    };
+    [
+        rect(0, 0, 512, 132),
+        rect(0, 132, 40, 264),
+        rect(472, 132, 512, 264),
+        rect(0, 264, 512, 1024),
+    ]
+}
+
 pub(super) fn copy_if_home(
     list: &host::HostList,
     device: &ID3D12Device,
@@ -178,6 +194,7 @@ pub(super) fn copy_if_home(
     dst: &D3D12_TEXTURE_COPY_LOCATION,
     src: &D3D12_TEXTURE_COPY_LOCATION,
     fp: &D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
+    native_reminders: bool,
 ) -> bool {
     let cmd = &list.list7;
     let f = fp.Footprint;
@@ -230,7 +247,13 @@ pub(super) fn copy_if_home(
         record_one_texture_barrier(cmd, &write);
         // EQUAL_ZERO suppresses the copy on a zero vote.
         cmd.SetPredication(&pass.decision, 0, D3D12_PREDICATION_OP_EQUAL_ZERO);
-        cmd.CopyTextureRegion(dst, 0, 0, 0, src, None);
+        if native_reminders {
+            for area in desktop_regions() {
+                cmd.CopyTextureRegion(dst, area.left, area.top, 0, src, Some(&area));
+            }
+        } else {
+            cmd.CopyTextureRegion(dst, 0, 0, 0, src, None);
+        }
         cmd.SetPredication(None, 0, D3D12_PREDICATION_OP_EQUAL_ZERO);
     }
     list.internal_pass_bound();
@@ -241,4 +264,21 @@ pub(super) fn copy_if_home(
 fn compile_phone_home_shader() {
     use windows::core::s;
     host::compile(SOURCE, s!("main"), s!("cs_5_1")).unwrap();
+}
+
+#[test]
+fn phone_home_preserves_only_live_reminders() {
+    let mut covered = vec![0u8; 512 * 1024];
+    for area in desktop_regions() {
+        assert!(area.right <= 512 && area.bottom <= 1024);
+        for y in area.top..area.bottom {
+            for x in area.left..area.right {
+                covered[(512 * y + x) as usize] += 1;
+            }
+        }
+    }
+    for (i, n) in covered.into_iter().enumerate() {
+        let card = (40..472).contains(&(i % 512)) && (132..264).contains(&(i / 512));
+        assert_eq!(n, u8::from(!card));
+    }
 }
