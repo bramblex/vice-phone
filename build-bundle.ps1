@@ -223,18 +223,28 @@ Write-Host "game: `$title, as an Xbox Series `$(if (`$SeriesS) { 'S' } else { 'X
 Write-Host "options.ini: `$(`$opt['frame_rate']) frames a second, stream budget `$(`$opt['stream_budget'])"
 Write-Host "log:  `$log"
 
+`$larpPhoneExe = Join-Path `$bin 'larp-phone.exe'
+`$larpPhoneDir = Join-Path `$here 'larp-phone'
+`$larpPhoneCfg = Join-Path `$larpPhoneDir 'larp-phone.json'
+# Select the same initial desktop as Launcher.exe before the game's first render.
+`$phoneEnabled = `$env:LARP_PHONE -ne '0' -and (Test-Path -LiteralPath `$larpPhoneExe -PathType Leaf)
+if (`$phoneEnabled) {
+    `$lastUi = [IO.Path]::ChangeExtension(`$larpPhoneCfg, 'last-ui')
+    `$env:LARP_PHONE_MODE = if ((Test-Path -LiteralPath `$lastUi -PathType Leaf) -and
+        ([IO.File]::ReadAllText(`$lastUi).Trim() -ceq 'native')) { 'native' } else { 'vice' }
+} else {
+    `$env:LARP_PHONE_MODE = `$null
+}
+
 `$p = Start-Process -FilePath (Join-Path `$bin '$BackendExeName') -ArgumentList `$args_ -NoNewWindow -PassThru ``
     -RedirectStandardOutput `$log -RedirectStandardError "`$log.err"
 
 # Auto-launch bundled Vice Phone OS attached to $BackendExeName PID (exits cleanly when game exits).
-`$larpPhoneExe = Join-Path `$bin 'larp-phone.exe'
-`$larpPhoneDir = Join-Path `$here 'larp-phone'
-`$larpPhoneCfg = Join-Path `$larpPhoneDir 'larp-phone.json'
 `$larpPhoneExample = Join-Path `$larpPhoneDir 'larp-phone.example.json'
 if (-not (Test-Path -LiteralPath `$larpPhoneCfg -PathType Leaf) -and (Test-Path -LiteralPath `$larpPhoneExample -PathType Leaf)) {
     Copy-Item -LiteralPath `$larpPhoneExample -Destination `$larpPhoneCfg
 }
-if (`$env:LARP_PHONE -ne '0' -and (Test-Path -LiteralPath `$larpPhoneExe -PathType Leaf)) {
+if (`$phoneEnabled) {
     `$existingOs = Get-CimInstance Win32_Process -Filter "Name = 'larp-phone.exe'" -ErrorAction SilentlyContinue |
         Where-Object { `$_.CommandLine -notmatch '\b(manager|webapp-host|app)\b' }
     if (-not `$existingOs) {
