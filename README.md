@@ -64,7 +64,7 @@ While Vice Phone is active, **only** the phone bindings below are hijacked from 
 ### Quick Start
 ### Windows x64 · 1.0.0-rc.1
 
-Local test candidate for LarpCity v1.4-rc.4 (794fb715), NVIDIA and game build 1.0.2.1. In-game acceptance is pending. Keep your existing installation separate. Manager numbers indicate enabled app order. Native icons and widgets determine the final layout. If an app upgrade is interrupted, close the app and retry the installation to recover the previous data. Keep the hidden .upgrade_* folder until recovery finishes.
+Local test candidate for LarpCity v1.4.0 (ebb48959), NVIDIA and game build 1.0.2.1. In-game acceptance is pending. Keep your existing installation separate. Manager numbers indicate enabled app order. Native icons and widgets determine the final layout. If an app upgrade is interrupted, close the app and retry the installation to recover the previous data. Keep the hidden .upgrade_* folder until recovery finishes.
 
 [Website](https://bramblex.github.io/vice-phone/) · [App catalog Alpha 2](https://github.com/bramblex/vice-phone-apps/releases/tag/v1.0.0-alpha.2)
 
@@ -127,7 +127,7 @@ Back up saves before upgrading. Extract the LarpCity bundle to an empty folder. 
 ### 快速上手
 ### Windows x64 · 1.0.0-rc.1
 
-本地测试候选版适用于 LarpCity v1.4-rc.4（794fb715）、NVIDIA 显卡及游戏 1.0.2.1，尚待实机验收。请与原安装目录分开。管理器编号表示已启用应用的相对顺序，实际位置还取决于原生图标和组件。若升级中断，请先关闭应用，再重新安装该应用以恢复原数据。恢复前请保留隐藏的 .upgrade_* 目录。
+本地测试候选版适用于 LarpCity v1.4.0（ebb48959）、NVIDIA 显卡及游戏 1.0.2.1，尚待实机验收。请与原安装目录分开。管理器编号表示已启用应用的相对顺序，实际位置还取决于原生图标和组件。若升级中断，请先关闭应用，再重新安装该应用以恢复原数据。恢复前请保留隐藏的 .upgrade_* 目录。
 
 [官网](https://bramblex.github.io/vice-phone/) · [应用商店 Alpha 2](https://github.com/bramblex/vice-phone-apps/releases/tag/v1.0.0-alpha.2)
 
