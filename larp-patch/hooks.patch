@@ -1040,7 +1040,7 @@ index 22eacf8d5..8b289195c 100644
      true
  }
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index 4cc80f6fb..228e71dae 100644
+index 4cc80f6fb..b8596d925 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
 @@ -354,6 +354,13 @@ const DEVICES: usize = PADS + 2;
@@ -1162,6 +1162,15 @@ index 4cc80f6fb..228e71dae 100644
      set_rumble(&hub.devices[1], &[1.0, 0.0, 0.5, 2.0]);
      hub.rumble();
      hub.rumble();
+@@ -2871,7 +2895,7 @@ fn a_pad_press_between_two_reads_of_the_title_reaches_the_next() {
+     // that took long enough for the press to go stale is made again.
+     let seen = (0..20).find_map(|_| {
+         let hub = Hub::new(Box::new(Idle));
+-        let poll = |buttons, blocked| drop(hub.state().poll(&hub.devices, [None, pad(buttons), None, None], Vec::new(), blocked));
++        let poll = |buttons, blocked| drop(hub.state().poll(&hub.devices, [None, pad(buttons), None, None], Vec::new(), blocked, larp_core::PhoneInput::Game));
+         let read = || {
+             let mut raw = std::ptr::null();
+             assert_eq!(current_reading(&hub.object, GAMEPAD_KIND, &hub.devices[1], &mut raw), S_OK);
 @@ -2999,7 +3023,13 @@ extern "system" fn reading_device(this: *const Reading, out: *mut *const Device)
  }
  extern "system" fn key_count(this: *const Reading) -> u32 {
@@ -1334,7 +1343,7 @@ index 4cc80f6fb..228e71dae 100644
 +    }
 +}
 diff --git a/crates/larp-hle/src/modules/gameinput/actions.rs b/crates/larp-hle/src/modules/gameinput/actions.rs
-index 54ffb7a98..e64b00211 100644
+index 54ffb7a98..11a4d5895 100644
 --- a/crates/larp-hle/src/modules/gameinput/actions.rs
 +++ b/crates/larp-hle/src/modules/gameinput/actions.rs
 @@ -1091,14 +1091,10 @@ fn evaluate(binding: &Binding, keys: &[KeyState], buttons: u32, dx: f32, dy: f32
@@ -1418,6 +1427,15 @@ index 54ffb7a98..e64b00211 100644
          };
          let output = || {
              let mut raw = std::ptr::null();
+@@ -4304,7 +4290,7 @@ mod tests {
+         // One input poll with `held` down, then one input tick of the title: what it is told of the jump.
+         let mut tick = |held: &[u8]| {
+             let keys = held.iter().map(|&key| KeyState { virtual_key: key, ..KeyState::default() }).collect();
+-            hub.state().poll(&hub.devices, [None; input::PADS], keys, false);
++            hub.state().poll(&hub.devices, [None; input::PADS], keys, false, larp_core::PhoneInput::Game);
+             scratch.controls.tick(controls::tests::BASE);
+             assert!(act(&mut scratch, &[name_hash("OnFoot")]));
+             scratch.writes.iter().find(|&&(hash, _)| hash == jump).map(|&(_, value)| value)
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
 index 8dced853f..a2d90b0ed 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
