@@ -111,10 +111,26 @@
   }
   .screen.active { display: flex; }
 
+  /* PrintWindow is asynchronous. Tag the actual painted surface in the
+     unused corner, outside the status bar. The host removes it before use. */
+  .screen.active::after {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 3px;
+    height: 3px;
+    background: #00ff00;
+    pointer-events: none;
+  }
+  #screen-desktop.active::after { background: #0000ff; }
+  #screen-loading.active::after { background: #ff0000; }
+
   /* =========================================================
      MINIMAL CLEAN STATUS BAR
      ========================================================= */
   .status-bar {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -161,6 +177,9 @@
     text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
   }
   .st-music-pill {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
     display: none;
     align-items: center;
     gap: 7px;
@@ -222,7 +241,7 @@
   }
 
   /* =========================================================
-     HERO CLOCK + FOCUSED APP HEADER
+     HERO CLOCK + LIVE WEATHER
      ========================================================= */
   .hero-header {
     display: flex;
@@ -254,17 +273,16 @@
       0 3px 14px rgba(0, 0, 0, 0.75),
       0 0 28px rgba(255, 46, 147, 0.35);
   }
-  .hero-focus-name {
-    font-size: 24px;
-    font-weight: 800;
-    color: var(--vice-gold);
-    max-width: 250px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-align: right;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.88);
+  .hero-weather {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: 700 36px/1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 2px 8px #0009;
   }
+  .hero-weather[hidden] { display: none; }
+  .hero-weather svg { width: 40px; height: 40px; filter: drop-shadow(0 2px 3px #0005); }
 
   /* =========================================================
      4x6 FRAMELESS ICON GRID (Unified Size, Squircle & Filter)
@@ -308,6 +326,13 @@
   .widget-copy strong { font-size:19px; color:white; font-weight:800 }
   .widget-copy span { margin-top:5px; font-size:16px; color:#eee9ff }
   .grid-wrap { display:contents }
+  .home-page {
+    grid-area: 1 / 1 / 6 / -1;
+    place-self: stretch;
+    display: grid;
+    grid-template: subgrid / subgrid;
+    place-items: center;
+  }
   .home-layout {
     flex: 1;
     min-height: 0;
@@ -449,7 +474,6 @@
     white-space: normal;
     text-wrap: balance;
   }
-  .hero-focus-name.native-long { font-size: 20px }
   .tile.focused .tile-name {
     color: #ffffff;
     background: rgba(8, 6, 16, 0.82);
@@ -469,6 +493,7 @@
     box-shadow: 0 0 10px #00f5a0;
     z-index: 3;
   }
+  .badge[hidden] { display:none }
   .badge {
     position: absolute;
     top: -7px;
@@ -698,6 +723,22 @@
     gap: 10px;
     padding-top: 4px;
     overflow: hidden;
+  }
+  .restart-prompt {
+    margin: auto 0;
+    padding: 26px 22px;
+    border-radius: 12px;
+    background: rgba(8, 8, 14, 0.9);
+    color: white;
+    font-size: 25px;
+    font-weight: 800;
+  }
+  .restart-prompt p {
+    margin: 12px 0 0;
+    font-size: 20px;
+    line-height: 1.5;
+    font-weight: 500;
+    color: #e2e8f0;
   }
   .setting-row {
     display: flex;
@@ -1175,10 +1216,29 @@
 
   <div class="hero-header">
     <div class="hero-clock" id="d-clock">12:00</div>
-    <div class="hero-focus-name" id="d-focus-name"></div>
+    <div class="hero-weather" id="d-weather" hidden>
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <defs>
+          <g id="wx-sun" fill="#ffca53" stroke="#ffca53" stroke-linecap="round">
+            <circle cx="20" cy="20" r="9"/>
+            <path d="M20 3v4m0 26v4M3 20h4m26 0h4M8 8l3 3m18 18 3 3M8 32l3-3m18-18 3-3" stroke-width="3"/>
+          </g>
+          <path id="wx-moon" fill="#ffe5a0" d="M28 5A16 16 0 1 0 35 28 16 16 0 0 1 28 5Z"/>
+          <path id="wx-cloud" fill="#edf5ff" d="M10 28a8 8 0 0 1-1-16 11 11 0 0 1 21 2 7 7 0 1 1 1 14Z"/>
+          <g id="wx-partly"><use href="#wx-sun" transform="translate(15 0) scale(.65)"/><use href="#wx-cloud" transform="translate(0 10) scale(.9)"/></g>
+          <g id="wx-fog"><use href="#wx-cloud" y="-3"/><path d="M6 30h27M11 36h17" stroke="#cad9ec" stroke-width="3" stroke-linecap="round"/></g>
+          <g id="wx-rain"><use href="#wx-cloud" y="-3"/><path d="M12 29l-3 6m12-6-3 8m12-8-3 6" stroke="#62d5ff" stroke-width="3" stroke-linecap="round"/></g>
+          <g id="wx-storm"><use href="#wx-cloud" y="-3"/><path fill="#ffcb4f" d="M20 19h8l-6 8h5L14 40l4-10h-5Z"/></g>
+          <path id="wx-cyclone" fill="#dcecff" fill-rule="evenodd" d="M34 2Q6 3 6 20q0 10 12 13l-10 5q26-1 26-18 0-10-12-13ZM26 20a6 6 0 1 0-12 0 6 6 0 1 0 12 0"/>
+        </defs>
+        <use id="d-weather-icon"/>
+      </svg>
+      <span id="d-temperature"></span>
+    </div>
   </div>
 
   <div class="home-layout">
+  <div class="home-page" id="d-page">
   <div class="reminders" id="d-reminders" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 21q2 2 4 0M12 2v1"/>
@@ -1186,6 +1246,7 @@
     <div><strong id="d-rem-title"></strong><small id="d-rem-sub"></small></div>
   </div>
   <div class="grid-wrap" id="d-grid"></div>
+  </div>
   <div class="mini-music" id="d-player">
     <div class="vinyl-mini" id="d-vinyl"></div>
     <div class="mini-info">
@@ -1347,7 +1408,6 @@
   const MUSIC_SVG = `<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="18" stroke="#fff" stroke-width="3" opacity="0.35"/><circle cx="24" cy="24" r="6" fill="#fff"/><path d="M24 10v14" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/><path d="M24 10l11 3v6l-11-3" fill="#fff"/></svg>`;
   const SETTINGS_SVG = `<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="7" stroke="#fff" stroke-width="3.2"/><path d="M24 8v5M24 35v5M8 24h5M35 24h5M12.7 12.7l3.5 3.5M31.8 31.8l3.5 3.5M35.3 12.7l-3.5 3.5M16.2 31.8l-3.5 3.5" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg>`;
 
-  let lastGridKey = '';
   let lastLoadingIconKey = '';
 
   const I18N = {
@@ -1406,6 +1466,11 @@
       langZh: '简体中文',
       langEn: 'English',
       sysProfile: '场景配置集',
+      sysRestart: '重启 Vice Phone',
+      restartQuestion: '要重启 Vice Phone 吗？',
+      restartNotice: '手机应用将关闭，游戏会继续运行。',
+      restartNow: '立即重启',
+      restartCancel: '取消',
       sysNative: '原生手机设置',
       sysClearBadges: '清空通知红点',
       pressClear: (a) => '按 ' + a + ' 清空',
@@ -1494,6 +1559,11 @@
       langZh: '简体中文',
       langEn: 'English',
       sysProfile: 'Profile Set',
+      sysRestart: 'Restart Vice Phone',
+      restartQuestion: 'Restart Vice Phone?',
+      restartNotice: 'Phone apps will close. Your game will keep running.',
+      restartNow: 'Restart now',
+      restartCancel: 'Cancel',
       sysNative: 'In-game Phone Settings',
       sysClearBadges: 'Clear Unread Badges',
       pressClear: (a) => 'Press ' + a + ' Clear',
@@ -1661,7 +1731,113 @@
       ? title + ' - ' + artist : title || artist;
   }
 
+  let lastPage = null;
+  let slide = null;
+
+  function stopSlide() {
+    if (!slide) return;
+    slide.incoming.cancel();
+    slide.outgoing.remove();
+    slide = null;
+  }
+
+  function slideDesktop(st) {
+    const previous = lastPage;
+    lastPage = { page: st.page, pages: st.total_pages, travel: st.page_travel };
+    if (!previous || (previous.page === st.page && previous.pages === st.total_pages)) return;
+    const direction = Math.sign(st.page_travel - previous.travel);
+    if (!direction || previous.pages !== st.total_pages || st.total_pages < 2 ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      stopSlide();
+      return;
+    }
+
+    // Snapshot before updating the live grid. A reversal retraces the visible distance.
+    const panel = $('d-page');
+    const distance = document.documentElement.clientWidth;
+    const reverse = slide && slide.direction === -direction && slide.from === st.page;
+    const transform = reverse && getComputedStyle(panel).transform;
+    const offset = transform && transform !== 'none' ? new DOMMatrix(transform).m41 : 0;
+    stopSlide();
+    const outgoing = panel.cloneNode(true);
+    outgoing.removeAttribute('id');
+    outgoing.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+    outgoing.querySelectorAll('.focused').forEach(el => el.classList.remove('focused'));
+    outgoing.inert = true;
+    panel.before(outgoing);
+    const shift = direction * distance;
+    const timing = { duration: 210 * Math.abs(offset + shift) / distance, easing: 'cubic-bezier(.22,.72,.24,1)', fill: 'both' };
+    const move = (el, from, to) => el.animate(
+      [{ transform: 'translateX(' + from + 'px)' }, { transform: 'translateX(' + to + 'px)' }], timing);
+    move(outgoing, offset, -shift);
+    const incoming = move(panel, offset + shift, 0);
+    slide = { incoming, outgoing, direction, from: previous.page };
+    incoming.onfinish = () => { if (slide?.incoming === incoming) stopSlide(); };
+  }
+
+  function createHomeTile(t) {
+    const el = document.createElement('div');
+    el.className = 'tile';
+    el.dataset.id = t.id;
+    const wrap = document.createElement('div');
+    wrap.className = 'tile-icon-wrap';
+
+    const brackets = document.createElement('div');
+    brackets.className = 'focus-brackets';
+    brackets.innerHTML = '<i></i><i></i><i></i><i></i>';
+    wrap.appendChild(brackets);
+
+    const iconBox = document.createElement('div');
+    iconBox.className = 'icon-box' + (t.is_music ? ' is-music' : '') + (t.is_settings ? ' is-settings' : '');
+    if (t.id.startsWith('system:native:')) {
+      nativeIcon(iconBox, t.id.slice(-8));
+    } else if (t.has_icon) {
+      const img = document.createElement('img');
+      img.src = '/api/apps/' + encodeURIComponent(t.id) + '/icon';
+      img.onerror = () => makeFallbackGlyph(iconBox, t.is_music, t.is_settings, t.name || t.id);
+      iconBox.appendChild(img);
+    } else {
+      makeFallbackGlyph(iconBox, t.is_music, t.is_settings, t.name || t.id);
+    }
+    wrap.appendChild(iconBox);
+    const dot = document.createElement('div');
+    dot.className = 'live-dot';
+    const badge = document.createElement('div');
+    badge.className = 'badge';
+    if (t.id.startsWith('system:native:')) badge.style.cssText = 'min-width:16px;width:16px;height:16px;padding:0';
+    wrap.append(dot, badge);
+    el.append(wrap, document.createElement('div'));
+    return el;
+  }
+
+  // Stock weather icon IDs, grouped by the condition they represent.
+  const weatherIcons = {
+    0xb0b6f533: 'sun', 0xf80df1e8: 'sun',
+    0x45a5f338: 'fog', 0xf865109d: 'fog',
+    0x9f035806: 'partly', 0x073277d1: 'cloud', 0xa5b68f55: 'cloud', 0xcd0581a5: 'cloud',
+    0x3f55d94a: 'rain', 0xda362962: 'rain', 0xa2fd4504: 'rain', 0xa97b1b86: 'rain', 0xcdbe1f0e: 'rain',
+    0x03d56197: 'storm', 0x7ae94d09: 'storm', 0x50aa2e5a: 'storm',
+    0xde197894: 'cyclone', 0xf7c08128: 'cyclone',
+  };
+
+  function renderWeather(st) {
+    const [id, celsius] = st.weather || [];
+    let icon = weatherIcons[id];
+    const box = $('d-weather');
+    box.hidden = !icon || !Number.isInteger(celsius);
+    if (box.hidden) return;
+    const hour = Number(st.clock?.split(':')[0]);
+    if (icon === 'sun' && (hour < 6 || hour >= 19)) icon = 'moon';
+    const href = '#wx-' + icon;
+    const glyph = $('d-weather-icon');
+    if (glyph.getAttribute('href') !== href) glyph.setAttribute('href', href);
+    const temp = $('d-temperature');
+    const label = celsius + '°C';
+    if (temp.textContent !== label) temp.textContent = label;
+  }
+
   function renderDesktop(st) {
+    slideDesktop(st);
     $('d-clock').textContent = st.clock || '12:00';
 
     const tiles = Array.isArray(st.tiles) ? st.tiles : [];
@@ -1685,98 +1861,67 @@
       else summary = en ? (count === 1 ? '1 Notification' : count + ' Notifications') : count + ' 条通知';
     }
     $('d-rem-sub').textContent = summary;
-    const focusedTile = remActive ? null : tiles[focus];
+    renderWeather(st);
     const longNativeName = t => t?.id?.startsWith('system:native:') && t.name?.length > 10;
-    $('d-focus-name').classList.toggle('native-long', !!longNativeName(focusedTile));
-    $('d-focus-name').textContent = focusedTile ? (focusedTile.name || focusedTile.id) : '';
-
-    // Rebuild grid DOM only when page or tile metadata changes (zero icon flicker on focus/lyric ticks)
-    const gridKey = page + '|' + start + '|' + totalPages + '|' + slice.map((t) =>
-      [t.id, t.name, t.subtitle, t.cell.row, t.cell.col, t.cell.span, t.accent, t.has_icon ? 1 : 0, t.connected ? 1 : 0, t.badge_count || 0, t.is_music ? 1 : 0, t.is_settings ? 1 : 0].join(':')
-    ).join(';');
 
     const grid = $('d-grid');
-    if (gridKey !== lastGridKey) {
-      lastGridKey = gridKey;
-      grid.innerHTML = '';
-      slice.forEach((t, idx) => {
-        if (t.is_music || isReminder(t)) return;
-        const globalIdx = start + idx;
-        const el = document.createElement('div');
-        el.className = 'tile' + (!remActive && globalIdx === focus ? ' focused' : '');
-        el.dataset.idx = String(globalIdx);
-        el.style.gridRow = String(t.cell.row + 1);
-        el.style.gridColumn = (t.cell.col + 1) + ' / span ' + t.cell.span;
-        el.classList.toggle('app-widget', t.cell.span > 1);
-        el.style.setProperty('--accent', t.accent || '#ff2e93');
-
-        const wrap = document.createElement('div');
-        wrap.className = 'tile-icon-wrap';
-
-        const brackets = document.createElement('div');
-        brackets.className = 'focus-brackets';
-        brackets.innerHTML = '<i></i><i></i><i></i><i></i>';
-        wrap.appendChild(brackets);
-
-        const iconBox = document.createElement('div');
-        iconBox.className = 'icon-box' + (t.is_music ? ' is-music' : '') + (t.is_settings ? ' is-settings' : '');
-        if (t.id.startsWith('system:native:')) {
-          nativeIcon(iconBox, t.id.slice(-8));
-        } else if (t.has_icon) {
-          const img = document.createElement('img');
-          img.src = '/api/apps/' + encodeURIComponent(t.id) + '/icon';
-          img.onerror = () => makeFallbackGlyph(iconBox, t.is_music, t.is_settings, t.name || t.id);
-          iconBox.appendChild(img);
-        } else {
-          makeFallbackGlyph(iconBox, t.is_music, t.is_settings, t.name || t.id);
-        }
-        wrap.appendChild(iconBox);
-
-        if (t.connected && !t.is_music && !t.is_settings) {
-          const dot = document.createElement('div');
-          dot.className = 'live-dot';
-          wrap.appendChild(dot);
-        }
-        if (t.badge_count > 0) {
-          const b = document.createElement('div');
-          b.className = 'badge';
-          if (t.id.startsWith('system:native:')) b.style.cssText = 'min-width:16px;width:16px;height:16px;padding:0';
-          else b.textContent = t.badge_count > 99 ? '99+' : String(t.badge_count);
-          wrap.appendChild(b);
-        }
-        el.appendChild(wrap);
-
-        const nm = document.createElement('div');
-        if (t.cell.span > 1) {
-          nm.className = 'widget-copy';
-          const title = document.createElement('strong');
-          title.textContent = t.name || t.id;
-          const detail = document.createElement('span');
-          detail.textContent = t.subtitle || (en ? 'Open app' : '打开应用');
-          nm.append(title, detail);
-        } else {
-          nm.className = longNativeName(t) ? 'tile-name native-long' : 'tile-name';
-          nm.textContent = t.name || t.id;
-        }
-        el.appendChild(nm);
-        grid.appendChild(el);
-      });
-
-      const dots = $('d-dots');
-      dots.innerHTML = '';
-      if (totalPages > 1) {
-        for (let i = 0; i < totalPages; i += 1) {
-          const d = document.createElement('div');
-          d.className = 'page-dot' + (i === page ? ' active' : '');
-          dots.appendChild(d);
-        }
+    const remaining = new Map(Array.from(grid.children, el => [el.dataset.id, el]));
+    let cursor = grid.firstElementChild;
+    slice.forEach((t, idx) => {
+      if (t.is_music || isReminder(t)) return;
+      let el = remaining.get(t.id);
+      remaining.delete(t.id);
+      const iconKey = t.id.startsWith('system:native:') ? t.id :
+        JSON.stringify([t.has_icon, t.is_settings, t.has_icon ? '' : t.name]);
+      if (!el || el.dataset.iconKey !== iconKey) {
+        const replacement = createHomeTile(t);
+        replacement.dataset.iconKey = iconKey;
+        if (el === cursor) cursor = replacement;
+        if (el) el.replaceWith(replacement);
+        el = replacement;
       }
-    } else {
-      const children = grid.children;
-      for (let i = 0; i < children.length; i += 1) {
-        const child = children[i];
-        child.classList.toggle('focused', !remActive && Number(child.dataset.idx) === focus);
+      if (el !== cursor) grid.insertBefore(el, cursor);
+      cursor = el.nextElementSibling;
+      const globalIdx = start + idx;
+      el.classList.toggle('focused', !remActive && globalIdx === focus);
+      const wrap = el.firstElementChild;
+      wrap.querySelector('.live-dot').hidden = !t.connected || t.is_settings;
+      const badge = wrap.querySelector('.badge');
+      badge.hidden = !(t.badge_count > 0);
+      if (!t.id.startsWith('system:native:')) {
+        const count = t.badge_count > 99 ? '99+' : String(t.badge_count || '');
+        if (badge.textContent !== count) badge.textContent = count;
       }
+      const key = JSON.stringify([globalIdx, t.name, t.subtitle, t.cell.row, t.cell.col,
+        t.cell.span, t.accent, en]);
+      if (key === el.dataset.state) return;
+      el.dataset.state = key;
+      el.dataset.idx = String(globalIdx);
+      el.style.gridRow = String(t.cell.row + 1);
+      el.style.gridColumn = (t.cell.col + 1) + ' / span ' + t.cell.span;
+      el.classList.toggle('app-widget', t.cell.span > 1);
+      el.style.setProperty('--accent', t.accent || '#ff2e93');
+      const nm = el.lastElementChild;
+      if (t.cell.span > 1) {
+        nm.className = 'widget-copy';
+        const title = document.createElement('strong');
+        title.textContent = t.name || t.id;
+        const detail = document.createElement('span');
+        detail.textContent = t.subtitle || (en ? 'Open app' : '打开应用');
+        nm.replaceChildren(title, detail);
+      } else {
+        nm.className = longNativeName(t) ? 'tile-name native-long' : 'tile-name';
+        nm.textContent = t.name || t.id;
+      }
+    });
+    for (const el of remaining.values()) el.remove();
+
+    const dots = $('d-dots');
+    const dotCount = totalPages > 1 ? totalPages : 0;
+    while (dots.childElementCount > dotCount) dots.lastElementChild.remove();
+    for (let i = 0; i < dotCount; i++) {
+      const dot = dots.children[i] || dots.appendChild(document.createElement('div'));
+      dot.className = 'page-dot' + (i === page ? ' active' : '');
     }
 
     const t = dict(st);
@@ -1954,6 +2099,17 @@
     const detailHead = $('s-detail-head');
     const hintBar = $('s-hint-bar');
 
+    if (s.confirm_restart) {
+      tabBar.style.display = 'none';
+      detailHead.style.display = 'none';
+      list.innerHTML = '<div class="restart-prompt">' + t.restartQuestion +
+        '<p>' + t.restartNotice + '</p></div>';
+      hintBar.innerHTML =
+        '<div class="hint-item">' + g.a + t.restartNow + '</div>' +
+        '<div class="hint-item">' + g.b + t.restartCancel + '</div>';
+      return;
+    }
+
     // Sub-view: per-App quick settings
     if (s.app_detail) {
       tabBar.style.display = 'none';
@@ -2013,6 +2169,7 @@
         [t.sysLang, langValueLabel(s.locale_pref || st.locale_pref || 'auto', effLoc, t)],
         [t.sysProfile, String(s.active_profile || 'default')],
         [t.sysClearBadges, t.pressClear(g.aText)],
+        [t.sysRestart, g.aText + ' · ' + t.hintOpen],
       ];
       if (s.native_settings) rows.push([t.sysNative, g.aText + ' · ' + t.hintOpen]);
       rows.forEach(([lbl, v], idx) => list.appendChild(makeSettingRow(lbl, v, idx === focus)));
@@ -2098,10 +2255,15 @@
     }
   }
 
+  let firstPaint = true;
   window.__larpOsUpdate = function(st) {
     if (!st || typeof st !== 'object') return;
     if (st.theme) document.body.dataset.theme = st.theme;
     const screen = st.screen || 'desktop';
+    if (screen !== 'desktop') {
+      stopSlide();
+      lastPage = null;
+    }
     const isOverlay = screen === 'overlay';
     document.body.classList.toggle('overlay-mode', isOverlay);
     $('screen-desktop').classList.toggle('active', screen === 'desktop');
@@ -2114,6 +2276,10 @@
     else if (screen === 'settings') renderSettings(st);
     else if (screen === 'loading') renderLoading(st);
     renderOverlays(st);
+    if (firstPaint) {
+      firstPaint = false;
+      requestAnimationFrame(() => requestAnimationFrame(() => window.ipc?.postMessage('os_ready')));
+    }
   };
 })();
 </script>

@@ -332,43 +332,7 @@ larp-phone.exe SHA-256: $phoneSha
 "@
     [System.IO.File]::WriteAllText((Join-Path $StageDir "BUILD.txt"), "$buildTxt`r`n", $utf8NoBom)
 
-    $readmeTxt = @"
-# $BackendName + Vice Phone Portable Bundle ($Version) / 绿色完整整合包
-
-## English
-
-Self-contained bundle featuring the zero-console native WebView2 GUI launcher ``Launcher.exe``, patched ``$BackendExeName`` (official upstream $BackendName Release + ``$PatchFolderName`` for phone streaming, Gamepad + PC KBM/Mouse gating, live language sync, and native single-line HUD Overlay), and single-binary ``larp-phone.exe`` (Leonida / GTA VI OS, bilingual ``zh-CN``/``en-US`` UI, built-in Manager, and ``.lpa`` ecosystem).
-
-### Quick Start (Zero Console Windows)
-1. Extract anywhere and double-click **``Launcher.exe``**:
-   - Click **Browse Folder** and pick your GTA VI root folder containing ``game_scarlett_master.exe``;
-   - Click **Create Desktop Shortcut** to generate the iconized ``Grand Theft Auto VI`` shortcut on your Desktop;
-   - Choose **Xbox Series S** (recommended, lower VRAM) or **Xbox Series X** and click **Launch Game**;
-   - Click **Vice Phone Manager** to install ``.lpa`` apps from the store, pick custom app/music folders, tune the in-game Overlay capsule, or switch languages (``Auto`` follows game / OS language).
-2. In-game, raise your phone and press Gamepad **``R3``** or PC **``C`` / Middle Click (``MMB``)** to toggle Vice Phone (remembered across re-opens). Navigate with ``D-Pad``/``ABXY``/``LB``/``RB`` or PC ``Arrow Keys``/Wheel/``LMB``/``Enter``/``RMB``/``Backspace``/``R``/``F``/``Q``/``E``/``Mouse4``/``Mouse5`` (``WASD`` & camera look stay free for GTA VI; ``B``/``RMB`` goes to the active app, and ``B`` closes the phone on the desktop). Hold **``R3`` / ``C`` / ``MMB``** (≥ 550 ms) inside any app to force-return to Vice Phone Home.
-3. Optional CLI wrappers (``series-s.cmd``, ``series-x.cmd``, ``configure.cmd``, ``larp-phone-manager.cmd``) remain available at the root.
-
-### Test installation
-Use a separate folder. Back up your saves. For Windows x64, NVIDIA and game 1.0.2.1. This build still needs in-game validation. Preserve the .upgrade_* directory after interrupted app updates and retry installation with the app closed.
-
----
-
-## 简体中文
-
-集成原生 WebView2 零黑框启动器 ``Launcher.exe``、支持手机投屏/手柄+PC键鼠门控/实时语言联动/原生单行胶囊 Overlay 的 ``$BackendExeName``（官方 $BackendName Release + ``$PatchFolderName``），以及 GTA VI Leonida 风格中英双语单二进制 ``larp-phone.exe``。
-
-### 快速上手（推荐：全程零黑框）
-1. 解压后直接双击根目录 **``Launcher.exe``**：
-   - 点击 **「选择游戏目录」**，选择包含 ``game_scarlett_master.exe`` 的 GTA VI 游戏本体文件夹；
-   - 点击 **「一键创建桌面图标」**，在桌面生成带图标的 ``Grand Theft Auto VI`` 快捷方式；
-   - 选择 **Xbox Series S**（推荐，省显存）或 **Xbox Series X**，点击 **「启动游戏」**；
-   - 点击 **「Vice Phone 管理窗口」** 打开内置 WebView2 管理中心，一键安装商店 ``.lpa`` 应用、选择应用安装位置、设置音乐目录、调节游戏内胶囊 Overlay 或切换中英双语（默认 ``auto`` 自动跟随游戏 / 系统语言）。
-2. 游戏内掏出手机后，按手柄右摇杆按下 (``R3``) 或键鼠 **``C`` / 鼠标中键** 切换进入/退出 Vice Phone（开启状态会自动记住）；进入后手柄 ``LB``/``RB``+十字键+``ABXY`` 或 PC 键鼠（``↑↓←→``/鼠标滚轮、左键/``Enter`` 确认、右键/``Backspace`` 返回、``R``/``F`` 功能键、``Q``/``E``/侧键切页）全部原样交给手机 App 使用（保留 ``WASD`` 与视角给游戏，应用内由应用处理返回键，手机桌面按 ``B`` 收起手机），在任意 App 内长按 **``R3`` / ``C`` / 鼠标中键** ≥ 550 ms 强制返回手机桌面。
-3. （可选）根目录仍保留 ``series-s.cmd`` / ``series-x.cmd`` / ``configure.cmd`` / ``larp-phone-manager.cmd`` 供脚本/命令行用户使用。
-
-### 测试安装
-请解压至独立目录并备份存档。本包适用于 Windows x64、NVIDIA 显卡和游戏 1.0.2.1，尚待实机验收。应用升级中断时，请保留 .upgrade_* 目录，关闭应用后重试安装。
-"@
+    $readmeTxt = [IO.File]::ReadAllText("$PhoneSrcDir/docs/START-HERE.md")
     [System.IO.File]::WriteAllText((Join-Path $StageDir "README.txt"), "$readmeTxt`r`n", $utf8Bom)
 
     Write-Host "[5/5] Creating portable zip archive..."

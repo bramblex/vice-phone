@@ -29,7 +29,8 @@ const MODE_CELL: usize = REMINDER_CELL + 1;
 const NATIVE: u64 = 1;
 const VICE: u64 = 2;
 const VICE_APP: u64 = 3;
-const BYTES: usize = (MODE_CELL + 1) * 8;
+const WEATHER_CELL: usize = MODE_CELL + 1;
+const BYTES: usize = (WEATHER_CELL + 1) * 8;
 const COUNT_TTL_MS: u32 = 1000;
 pub fn request(id: u32) -> u64 {
     (now() << 35) | ((id as u64) << 3) | REQUEST
@@ -75,6 +76,7 @@ impl Link {
                 link.cell(MODE_CELL).store(0, Ordering::Release);
                 link.cell(1).store(0, Ordering::Release);
                 link.cell(REMINDER_CELL).store(0, Ordering::Release);
+                link.cell(WEATHER_CELL).store(0, Ordering::Release);
             }
             Some(link)
         }
@@ -84,7 +86,7 @@ impl Link {
         unsafe { &*(self.0 as *const AtomicU64) }
     }
     fn cell(&self, n: usize) -> &AtomicU64 {
-        assert!(n <= MODE_CELL);
+        assert!(n <= WEATHER_CELL);
         // SAFETY: both sides map BYTES and use aligned 64-bit atomic cells.
         unsafe { &*((self.0 as *const AtomicU64).add(n)) }
     }
@@ -128,6 +130,21 @@ impl Link {
             return None;
         }
         (value as u32).checked_sub(1)
+    }
+
+    // One snapshot: 32-bit native icon, signed Celsius and a wrapping 24-bit time.
+    pub fn publish_weather(&self, sample: Option<(u32, i8)>, at_ms: u64) {
+        let word = sample.map_or(0, |(icon, c)| {
+            (at_ms << 40) | (u64::from(c as u8) << 32) | u64::from(icon)
+        });
+        self.cell(WEATHER_CELL).store(word, Ordering::Release);
+    }
+
+    pub fn weather(&self, at_ms: u64) -> Option<(u32, i8)> {
+        let word = self.cell(WEATHER_CELL).load(Ordering::Acquire);
+        let age = at_ms.wrapping_sub(word >> 40) & 0xff_ffff;
+        let icon = word as u32;
+        (icon != 0 && age <= u64::from(COUNT_TTL_MS)).then_some((icon, (word >> 32) as i8))
     }
 
     // Single UI writer. Rows contain only a stock id and a notification bit.
@@ -239,4 +256,22 @@ fn whatup_selection_survives_writer_loss_and_reconnect() {
     game.select(true);
     assert_eq!(host.selected(), Some(true));
     assert!(!host.app_active());
+}
+
+#[cfg(test)]
+#[test]
+fn whatup_weather_expires_and_preserves_signed_celsius() {
+    let pid = std::process::id() ^ 0x4000_0000;
+    let writer = Link::map(pid, true).unwrap();
+    let reader = Link::map(pid, false).unwrap();
+    let t = (1 << 24) - 2;
+    assert_eq!(reader.weather(t), None);
+    for c in [-3, 0, 28] {
+        let sample = Some((0xf80df1e8, c));
+        writer.publish_weather(sample, t);
+        assert_eq!(reader.weather(t + 10), sample);
+        assert_eq!(reader.weather(t + 1001), None);
+    }
+    writer.publish_weather(None, t);
+    assert_eq!(reader.weather(t), None);
 }

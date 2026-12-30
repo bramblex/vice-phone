@@ -509,6 +509,7 @@ def main() -> int:
 
             phone_exe = find_larp_phone_exe(args.phone_exe)
             env = os.environ.copy()
+            env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--mute-audio --disable-audio-output"
             env["LARP_PHONE_CTRL_PIPE"] = ctrl_pipe
             env["LARP_PHONE_FRAME_PIPE"] = frame_pipe
             env["LARP_PHONE_APP_ID"] = expected_app_id
@@ -547,7 +548,7 @@ def main() -> int:
         record("ctrl_connect", True, f"Connected on {ctrl_pipe}")
 
         hello = conn.recv_json(timeout=5.0)
-        if not hello or hello.get("type") != "hello":
+        if not hello or hello.get("type") != "hello" or hello.get("protocol_version") != 2:
             record("hello", False, f"Expected hello message, got {hello!r}")
             return 1
 
@@ -562,9 +563,9 @@ def main() -> int:
         defaults = default_settings_from_manifest(mf)
         conn.send_json({
             "type": "welcome",
-            "protocol_version": 1,
+            "protocol_version": 2,
             "host_version": "mock-1.0.0-alpha.1",
-            "features": ["hud_overlay_v1", "notify_silent_tag", "input_mode_v1"],
+            "features": ["hud_overlay_v1", "notify_silent_tag", "input_mode_v1", "ready_v2"],
             "app_id": app_id,
             "active": True,
             "input_mode": "gamepad",
@@ -593,6 +594,19 @@ def main() -> int:
         conn.send_json({"type": "config_update", "profile_set": "default", "settings": defaults})
         record("config_update", True, f"Sent {len(defaults)} setting(s)")
 
+        ready = False
+        def handle_ready(msg):
+            nonlocal ready
+            if msg.get("type") == "loading":
+                ready = False
+            if msg.get("type") == "ready" and isinstance(msg.get("epoch"), int):
+                if not ready:
+                    time.sleep(0.15)
+                    record("no_frame_before_ack", frame_srv.snapshot()[1] == 0, "Frame gate closed until ack")
+                conn.send_json({"type": "ready_ack", "epoch": msg["epoch"]})
+                ready = True
+        for message in extra_msgs:
+            handle_ready(message)
         frame_res = None
         hs_id = None
         frame_deadline = time.monotonic() + args.timeout
@@ -600,6 +614,7 @@ def main() -> int:
             try:
                 m = conn.recv_json(timeout=0.05)
                 if m:
+                    handle_ready(m)
                     extra_msgs.append(m)
             except ConnectionError:
                 record("lpf1_frame", False, "App disconnected before producing a frame")
@@ -612,6 +627,7 @@ def main() -> int:
                 frame_res = latest
             time.sleep(0.12)
 
+        record("ready", ready, "App ready handshake")
         record(
             "lph1_handshake",
             hs_id == app_id,

@@ -18,7 +18,7 @@
 | VirtualHost 域名 | • 游戏内手机 OS UI：`http://os.larpphone.local/`<br>• 桌面管理配置窗：`http://manager.larpphone.local/`<br>• 已装 WebApp（静态 / 本地后端 / 混合）：`http://<app_id>.larpphone.local/` |
 | 前端 JS SDK | **`window.larpPhoneApp`**（内置预注入，走 Rust IPC ↔ 控制面 Named Pipe，100% 免疫站点 CSP） |
 | 环境变量 | `LARP_PHONE_CTRL_PIPE`（控制面双工 NDJSON Named Pipe：`\\.\pipe\LarpPhoneCtrl`）、`LARP_PHONE_FRAME_PIPE`（数据面单入口多实例 Named Pipe：`\\.\pipe\LarpPhoneFrame`）、`LARP_PHONE_APP_ID`、`LARP_PHONE_WIDTH`、`LARP_PHONE_HEIGHT`、`LARP_PHONE_APP_DIR`、`LARP_PHONE_DATA_DIR`、`WEBVIEW2_USER_DATA_FOLDER`、`LARP_PHONE_PROFILE_PATH`、`LARP_BACKEND_HOST`、`LARP_BACKEND_PORT`、`LARP_WEBAPP_ORIGIN`、`LARP_PHONE_MODE` |
-| 传输与底层协议（v1.0 双管道，零 WebSocket） | • **宿主 ↔ `larp.exe`**：`Local\LarpPhoneStreamFB`（`LPS1` 三槽无锁三缓冲）+ `Local\LarpPhoneStatus`（`LPST`），与同版本 `larp-patch` 配套使用<br>• **控制面（App ↔ 宿主）**：单入口多实例双工 Named Pipe **`\\.\pipe\LarpPhoneCtrl`**（NDJSON 逐行 JSON，零 `tungstenite`/TCP/固定端口冲突）<br>• **数据面（App ↔ 宿主）**：物理隔离的单向 Named Pipe **`\\.\pipe\LarpPhoneFrame`**（`LPH1` 握手 + `LPF1` 帧流）<br>• **UI HTTP**：内部 Axum 仅服务 `os.larpphone.local` 与 `manager.larpphone.local`，默认动态绑定 `127.0.0.1:0` 并通过 `larp-phone.runtime.json` 发现（离线时 `manager` 内嵌临时 HTTP 零残留） |
+| 传输与底层协议（v2 双管道，零 WebSocket） | • **宿主 ↔ `larp.exe`**：`Local\LarpPhoneStreamFB`（`LPS1` 三槽无锁三缓冲）+ `Local\LarpPhoneStatus`（`LPST`），与同版本 `larp-patch` 配套使用<br>• **控制面（App ↔ 宿主）**：单入口多实例双工 Named Pipe **`\\.\pipe\LarpPhoneCtrl`**（NDJSON 逐行 JSON，零 `tungstenite`/TCP/固定端口冲突）<br>• **数据面（App ↔ 宿主）**：物理隔离的单向 Named Pipe **`\\.\pipe\LarpPhoneFrame`**（`LPH1` 握手 + `LPF1` 帧流）<br>• **UI HTTP**：内部 Axum 仅服务 `os.larpphone.local` 与 `manager.larpphone.local`，默认动态绑定 `127.0.0.1:0` 并通过 `larp-phone.runtime.json` 发现（离线时 `manager` 内嵌临时 HTTP 零残留） |
 | AI Skill | `.agents/skills/larp-phone-app-adapter/`（含 `scripts/validate_lpa.py` 与 `scripts/mock_phone_verifier.py`） |
 
 ---
@@ -146,7 +146,7 @@ flowchart LR
   "schema_version": 1,
   "id": "my-app",
   "version": "0.1.0",
-  "min_phone_protocol": 1,
+  "min_phone_protocol": 2,
   // "runtime": "webapp" （默认可省略；仅原生直推 App 显式写 "native"）
   "name": "示例应用",
   "subtitle": "托管后端 + VirtualHost",

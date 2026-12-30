@@ -510,8 +510,48 @@ fn lock_test(config: &Path) -> std::io::Result<std::fs::File> {
     Ok(file)
 }
 
+// The replacement must not initialize shared memory, WebView2 or the control
+// pipe until the previous host has finished closing its apps and exited.
+fn restart_phone(port: u16) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--restart-after") {
+        args.nth(2);
+    }
+    Command::new(std::env::current_exe()?)
+        .arg("--restart-after")
+        .arg(std::process::id().to_string())
+        .arg(port.to_string())
+        .args(args.filter(|arg| arg != "--open-ui" && arg != "--open-manager"))
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .spawn()?;
+    Ok(())
+}
+
+fn wait_for_previous_phone(pid: u32) -> bool {
+    let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
+    if handle.is_null() {
+        // The old process may have exited before this process was scheduled.
+        return std::io::Error::last_os_error().raw_os_error() == Some(87); // ERROR_INVALID_PARAMETER
+    }
+    let result = unsafe { WaitForSingleObject(handle, 15_000) };
+    unsafe { CloseHandle(handle) };
+    result == WAIT_OBJECT_0
+}
+
 fn main() {
-    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let mut raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let restart_port = if raw_args.first().is_some_and(|a| a == "--restart-after") {
+        let Some(pid) = raw_args.get(1).and_then(|a| a.parse::<u32>().ok()) else { return };
+        let Some(port) = raw_args.get(2).and_then(|a| a.parse::<u16>().ok()) else { return };
+        if pid == 0 || !wait_for_previous_phone(pid) {
+            return;
+        }
+        raw_args.drain(..3);
+        Some(port)
+    } else {
+        None
+    };
 
     match raw_args.first().map(|s| s.as_str()) {
         Some("app") => {
@@ -558,6 +598,17 @@ fn main() {
         cli.stream_shm = format!("{DEFAULT_STREAM_SHM}{suffix}");
         cli.status_shm = format!("{DEFAULT_STATUS_SHM}{suffix}");
     }
+    if let Some(pid) = cli.watch_pid.filter(|_| restart_port.is_some()) {
+        let game = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
+        if game.is_null() {
+            return;
+        }
+        let exited = unsafe { WaitForSingleObject(game, 0) } == WAIT_OBJECT_0;
+        unsafe { CloseHandle(game) };
+        if exited {
+            return;
+        }
+    }
     let config_path = resolve_config_path(cli.config);
     let mut cfg = PhoneConfig::load_or_default(&config_path);
     if let Some(p) = cli.port {
@@ -593,7 +644,7 @@ fn main() {
     // Single-instance guard via the exclusive first instance of the control Named Pipe.
     // Bind inside a small pre-check or bind directly on the Tokio runtime; here we bind TCP
     // dynamically (`127.0.0.1:0` by default) and let Tokio own the `NamedPipeServer` handle.
-    let desired_port = cfg.server.port;
+    let desired_port = restart_port.unwrap_or(cfg.server.port);
     let std_listener = std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], desired_port)))
         .or_else(|_| std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))))
         .expect("bind internal loopback http listener");
@@ -753,7 +804,10 @@ fn main() {
             .name("larp-phone-pid-watch".into())
             .spawn(move || {
                 let h = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
-                if !h.is_null() {
+                if h.is_null() && restart_port.is_some() {
+                    // The game may have closed while the previous phone was shutting down.
+                    let _ = tx_watch.send(PhoneCommand::Shutdown);
+                } else if !h.is_null() {
                     loop {
                         let res = unsafe { WaitForSingleObject(h, 200) };
                         if res == WAIT_OBJECT_0 {

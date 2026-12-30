@@ -153,7 +153,17 @@
     },
   });
 
+  let readyRequested = false;
+  let painted = false;
   const sdk = {
+    ready() {
+      if (readyRequested || window !== window.top) return;
+      readyRequested = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        painted = true;
+        postIpc({ type: '__ready' });
+      }));
+    },
     get version() { return 1; },
     get hostVersion() { return hostVersion; },
     get features() { return features; },
@@ -262,6 +272,7 @@
         case 'lifecycle': {
           const st = String(msg.state || '');
           if (st === 'focus') {
+            if (focused) break;
             focused = true;
             applyMediaVolume();
           } else if (st === 'blur' || st === 'suspend') {
@@ -280,6 +291,7 @@
           break;
         }
         case 'welcome': {
+          if (painted) postIpc({ type: '__ready' });
           if (typeof msg.host_version === 'string' && msg.host_version) {
             hostVersion = msg.host_version;
           }

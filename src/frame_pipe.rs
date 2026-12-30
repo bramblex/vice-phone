@@ -132,6 +132,14 @@ impl FramePipeCoordinator {
         w.publish_bgra(pixels, self.now_ms(), flags);
     }
 
+    // The first app frame may have arrived while the OS captured its loading view.
+    pub fn publish_loading_bgra(&self, pixels: &[u8], flags: u32) {
+        let mut w = self.stream_fb.blocking_lock();
+        if !self.active_app_has_frame() {
+            w.publish_bgra(pixels, self.now_ms(), flags);
+        }
+    }
+
     pub fn input_acknowledged(&self) -> bool {
         self.heartbeat.input_acknowledged(self.now_ms())
     }
@@ -509,6 +517,10 @@ mod tests {
 
         tokio::time::sleep(Duration::from_millis(80)).await;
         assert!(coord.active_app_has_frame());
+        let late_loader = coord.clone();
+        tokio::task::spawn_blocking(move || {
+            late_loader.publish_loading_bgra(&vec![0; frame_len], 0);
+        }).await.unwrap();
         {
             let w = coord.stream_fb.lock().await;
             let mut check = vec![0u8; frame_len];
@@ -568,6 +580,10 @@ mod tests {
 
         tokio::time::sleep(Duration::from_millis(80)).await;
         assert!(coord.active_app_has_frame());
+        let late_loader = coord.clone();
+        tokio::task::spawn_blocking(move || {
+            late_loader.publish_loading_bgra(&vec![0; frame_len], 0);
+        }).await.unwrap();
         {
             let w = coord.stream_fb.lock().await;
             let mut check = vec![0u8; frame_len];

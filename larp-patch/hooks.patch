@@ -205,10 +205,68 @@ index e8927ce46..6b0d0607a 100644
              PRESENTED.fetch_add(1, Relaxed);
              self.last_shown = Some(Instant::now());
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index ba1c713ad..8f1b246d8 100644
+index ba1c713ad..98814d45f 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -38640,6 +38640,11 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
+@@ -23841,7 +23841,10 @@ impl Host {
+                     if let Some(before) = before.take() {
+                         before();
+                     }
+-                }, |q| unsafe { q.ExecuteCommandLists(group) });
++                }, |q| unsafe {
++                    q.ExecuteCommandLists(group);
++                    crate::phone_stream::phone_capture::submitted(q, group);
++                });
+             }
+         });
+         #[cfg(feature = "diagnostics")]
+@@ -38481,6 +38484,37 @@ mod title_window_tests {
+ /// The window the swap chain shows the picture in; 0 before there is one.
+ static SHOWN_IN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+ 
++// Keep WS_VISIBLE for presenter selection and DXGI. Only DWM hides the surface.
++static FIRST_PRESENT_WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++
++fn cloak_startup_window(hwnd: usize, cloak: bool) -> bool {
++    #[link(name = "dwmapi")]
++    unsafe extern "system" {
++        fn DwmSetWindowAttribute(hwnd: usize, attribute: u32, data: *const i32, size: u32) -> i32;
++    }
++    const DWMWA_CLOAK: u32 = 13;
++    let value = i32::from(cloak);
++    // SAFETY: DWM copies this BOOL during the call.
++    unsafe { DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &value, 4) >= 0 }
++}
++
++pub fn wait_for_first_present(hwnd: *mut std::ffi::c_void) {
++    let raw = hwnd as usize;
++    if raw == 0 || SHOWN_IN.load(Ordering::Acquire) != 0 || !cloak_startup_window(raw, true) {
++        return;
++    }
++    if FIRST_PRESENT_WINDOW.compare_exchange(0, raw, Ordering::AcqRel, Ordering::Acquire).is_err() {
++        cloak_startup_window(raw, false);
++    }
++}
++
++fn reveal_presented_window() {
++    let pending = FIRST_PRESENT_WINDOW.load(Ordering::Acquire);
++    if pending != 0 && SHOWN_IN.load(Ordering::Acquire) != 0 && cloak_startup_window(pending, false) {
++        clear_if_shown(&FIRST_PRESENT_WINDOW, HWND(pending as *mut _));
++    }
++}
++
+ /// The window the swap chain presents into, or null before there is one.
+ pub fn presentation_hwnd() -> *mut std::ffi::c_void {
+     SHOWN_IN.load(Ordering::Acquire) as *mut _
+@@ -38497,6 +38531,7 @@ pub(crate) fn shown_window() -> Option<HWND> {
+ /// A helper's destruction or a late notification for the previous window
+ /// must leave the current presentation window alone.
+ pub fn window_destroyed(hwnd: *mut std::ffi::c_void) {
++    clear_if_shown(&FIRST_PRESENT_WINDOW, HWND(hwnd));
+     clear_if_shown(&SHOWN_IN, HWND(hwnd));
+ }
+ 
+@@ -38640,7 +38675,13 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
  /// once for each result, since a swap chain that shows nothing says why
  /// only there.
  pub(crate) fn presented(result: windows::core::HRESULT) -> bool {
@@ -218,10 +276,30 @@ index ba1c713ad..8f1b246d8 100644
 +
 +pub(crate) fn record_present_result(result: windows::core::HRESULT) -> bool {
      if took(result) {
++        reveal_presented_window();
          crate::overlay::perf::presented();
          return true;
+     }
+@@ -40844,7 +40885,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+             WINDOW_EX_STYLE(0),
+             CLASS,
+             w!("larp"),
+-            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
++            WS_OVERLAPPEDWINDOW,
+             CW_USEDEFAULT,
+             CW_USEDEFAULT,
+             rect.right - rect.left,
+@@ -40855,6 +40896,8 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+             None,
+         )?;
+         note_fallback_window(hwnd.0);
++        wait_for_first_present(hwnd.0);
++        let _ = ShowWindow(hwnd, SW_SHOW);
+         Ok(hwnd)
+     }
+ }
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 071945e18..89f9ebff5 100644
+index 071945e18..3a25f7cba 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
 @@ -52,6 +52,7 @@ mod texheap;
@@ -232,6 +310,15 @@ index 071945e18..89f9ebff5 100644
  mod byteviews;
  /// A hardware/capability report for `larp gpu-report`: adapter, D3D12 tiers,
  /// Agility SDK runtime and upscaler library files.
+@@ -212,7 +213,7 @@ pub use host::{
+     is_noted_title_window, is_title_window, log_removal_context, native16_env_override, note_title_window,
+     on_allocator_commit, on_alt_enter, on_every_report, on_failure, on_frame_thread, on_presenter_message,
+     on_report, on_title_memory, on_wine, presentation_hwnd, probe_device_f16_conversion, probe_device_f32tof16,
+-    probe_device_native16, set_borderless, window_destroyed,
++    probe_device_native16, set_borderless, wait_for_first_present, window_destroyed,
+ };
+ pub use output_mode::{set_default_present_cap, set_output_sizes, set_present_size};
+ pub use hostmem::title_wc_heap;
 diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
 index e4dfc0fe5..b2701c76c 100644
 --- a/crates/larp-gpu/src/overlay.rs
@@ -930,6 +1017,28 @@ index 6e8ce3041..676a3cddd 100644
      }
      // Diagnostics: the pass recorder's frame, triggers and saves.
      #[cfg(feature = "diagnostics")]
+diff --git a/crates/larp-gpu/src/texture.rs b/crates/larp-gpu/src/texture.rs
+index f3a0580c8..4137cce7c 100644
+--- a/crates/larp-gpu/src/texture.rs
++++ b/crates/larp-gpu/src/texture.rs
+@@ -766,6 +766,7 @@ pub(crate) fn detile_into(layout: &larp_formats::texture::Layout, tiled: &[u8],
+         once!(desc = ?layout.desc, "texture of a title event not detiled");
+         return false;
+     }
++    let keypad = crate::phone_stream::phone_lock::keypad(layout, tiled, parts);
+     for p in parts {
+         let f = p.footprint.Footprint;
+         let Some((offset, len, depth_pitch)) =
+@@ -803,6 +804,9 @@ pub(crate) fn detile_into(layout: &larp_formats::texture::Layout, tiled: &[u8],
+             );
+             return false;
+         }
++        if keypad {
++            crate::phone_stream::phone_lock::splash(p.mip, linear, pitch);
++        }
+     }
+     true
+ }
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
 index f68054c27..9ade6b35a 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
@@ -1443,3 +1552,55 @@ index 562b41db0..bff9f7d3c 100644
      fn mk_clock(year: i32, month: i32, day: i32, hour: i32, minute: i32) -> Clock {
          Clock { weekday: 0, day, month, year, hour, minute, second: 0, ms: 0 }
      }
+diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
+index 5942a960f..1cb5f499e 100644
+--- a/crates/larp-hle/src/modules/lifecycle.rs
++++ b/crates/larp-hle/src/modules/lifecycle.rs
+@@ -208,13 +208,22 @@ pub extern "system" fn CreateWindowExW(
+     param: *const c_void,
+ ) -> HWND {
+     let (x, y, width, height) = fit(parent, x, y, width, height);
++    let presentation = parent.is_null() && style & wm::WS_CHILD == 0 && width >= 640 && height >= 360;
++    let initial_style = if presentation { style & !wm::WS_VISIBLE } else { style };
+     // SAFETY: the title's own arguments, forwarded (the size fitted).
+     let hwnd = unsafe {
+         wm::CreateWindowExW(
+-            ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
++            ex_style, class, name, initial_style, x, y, width, height, parent, menu, instance, param,
+         )
+     };
+     hook(hwnd);
++    if presentation && !hwnd.is_null() {
++        larp_gpu::wait_for_first_present(hwnd);
++        if style & wm::WS_VISIBLE != 0 {
++            // SAFETY: restore the requested visibility after installing the black erase handler.
++            unsafe { wm::ShowWindow(hwnd, wm::SW_SHOW) };
++        }
++    }
+     hwnd
+ }
+ 
+@@ -234,13 +243,22 @@ pub extern "system" fn CreateWindowExA(
+     param: *const c_void,
+ ) -> HWND {
+     let (x, y, width, height) = fit(parent, x, y, width, height);
++    let presentation = parent.is_null() && style & wm::WS_CHILD == 0 && width >= 640 && height >= 360;
++    let initial_style = if presentation { style & !wm::WS_VISIBLE } else { style };
+     // SAFETY: the title's own arguments, forwarded (the size fitted).
+     let hwnd = unsafe {
+         wm::CreateWindowExA(
+-            ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
++            ex_style, class, name, initial_style, x, y, width, height, parent, menu, instance, param,
+         )
+     };
+     hook(hwnd);
++    if presentation && !hwnd.is_null() {
++        larp_gpu::wait_for_first_present(hwnd);
++        if style & wm::WS_VISIBLE != 0 {
++            // SAFETY: restore the requested visibility after installing the black erase handler.
++            unsafe { wm::ShowWindow(hwnd, wm::SW_SHOW) };
++        }
++    }
+     hwnd
+ }
+ 

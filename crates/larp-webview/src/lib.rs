@@ -132,6 +132,10 @@ pub fn run_webapp_host(args: WebAppHostArgs) -> i32 {
             return 1;
         }
     };
+    if manifest.min_phone_protocol != larp_phone_protocol::PHONE_PROTOCOL_VERSION {
+        tracing::error!("unsupported phone protocol for {}", manifest.id);
+        return 1;
+    }
     let Some(webapp) = manifest.webapp.clone() else {
         tracing::error!("app '{}' missing `webapp` section in app.json", manifest.id);
         return 1;
@@ -302,6 +306,7 @@ pub fn run_webapp_host(args: WebAppHostArgs) -> i32 {
             .with_inner_size(PhysicalSize::new(width, height))
             .with_resizable(false)
             .with_decorations(false)
+            .with_visible(false)
             .build(&event_loop)
             .expect("failed to create hidden phone window");
         configure_hidden_tool_window(w.hwnd() as isize, width, height);
@@ -312,29 +317,13 @@ pub fn run_webapp_host(args: WebAppHostArgs) -> i32 {
     let mut builder = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_background_color(DARK_BG_RGBA)
         .with_url(&start_url);
-    if args.login_mode {
-        let load_proxy = el_proxy.clone();
-        builder = builder.with_on_page_load_handler(move |ev, _| {
-            if matches!(ev, PageLoadEvent::Finished) {
-                let _ = load_proxy.send_event(WebAppHostEvent::Reveal);
-            }
-        });
-        let fb_proxy = el_proxy.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(1200));
-            let _ = fb_proxy.send_event(WebAppHostEvent::Reveal);
-        });
-    }
-
-    let mut browser_args: Vec<String> = Vec::new();
-    if !args.login_mode {
-        // Prevent Chromium occlusion throttling while GTA VI covers the monitor
-        browser_args.push("--disable-features=CalculateNativeWinOcclusion".into());
-        browser_args.push("--disable-backgrounding-occluded-windows".into());
-        browser_args.push("--disable-renderer-backgrounding".into());
-        if webapp.autoplay {
-            browser_args.push("--autoplay-policy=no-user-gesture-required".into());
-        }
+    let mut browser_args = vec![
+        "--disable-features=CalculateNativeWinOcclusion".to_string(),
+        "--disable-backgrounding-occluded-windows".to_string(),
+        "--disable-renderer-backgrounding".to_string(),
+    ];
+    if !args.login_mode && webapp.autoplay {
+        browser_args.push("--autoplay-policy=no-user-gesture-required".into());
     }
     if let Some(ref router) = vhost_router {
         browser_args.push(format!("--proxy-pac-url={}", router.pac_url()));
@@ -378,7 +367,9 @@ pub fn run_webapp_host(args: WebAppHostArgs) -> i32 {
     init_script.push_str(SDK_JS);
     init_script.push('\n');
 
-    if !args.login_mode {
+    if args.login_mode {
+        init_script.push_str("if (window === window.top) document.addEventListener('DOMContentLoaded', () => window.larpPhoneApp.ready(), {once:true});");
+    } else {
         for style_rel in &webapp.styles {
             let p = app_dir.join(style_rel);
             if let Ok(css) = fs::read_to_string(&p) {
@@ -401,13 +392,35 @@ pub fn run_webapp_host(args: WebAppHostArgs) -> i32 {
     let ipc_data_dir = data_dir_str.clone();
     let ipc_app_dir = app_dir_str.clone();
     let ipc_settings = settings.clone();
+    let login = args.login_mode;
+    let epoch = Arc::new(std::sync::atomic::AtomicU64::new(1));
+    let nav_epoch = epoch.clone();
+    let ipc_epoch = epoch.clone();
+    let ready = Arc::new(AtomicBool::new(false));
+    let nav_ready = ready.clone();
+    let nav_tx = ws_out_tx.clone();
 
     builder = builder
         .with_initialization_script(&init_script)
+        .with_on_page_load_handler(move |event, _| {
+            if !login && matches!(event, PageLoadEvent::Started) {
+                nav_epoch.fetch_add(1, Ordering::AcqRel);
+                nav_ready.store(false, Ordering::Release);
+                let _ = nav_tx.send(r#"{"type":"loading"}"#.into());
+            }
+        })
         .with_ipc_handler(move |req| {
             let body = req.body();
             if let Ok(val) = serde_json::from_str::<Value>(body) {
                 match val.get("type").and_then(|v| v.as_str()) {
+                    Some("__ready") if login => {
+                        let _ = ipc_proxy.send_event(WebAppHostEvent::Reveal);
+                    }
+                    Some("__ready") => {
+                        let epoch = ipc_epoch.load(Ordering::Acquire);
+                        let _ = ipc_tx.send(json!({"type":"ready","epoch":epoch}).to_string());
+                    }
+                    Some("ready" | "loading") => {}
                     Some("__navigate") => {
                         if let Some(target) = val.get("url").and_then(|v| v.as_str()) {
                             let resolved = resolve_webapp_url(
@@ -443,6 +456,7 @@ pub fn run_webapp_host(args: WebAppHostArgs) -> i32 {
         let pipe_clone = frame_pipe.clone();
         let app_id_cap = app_id.clone();
         let streaming_bg = Arc::clone(&streaming);
+        let ready_bg = ready.clone();
         let shutdown_bg = Arc::clone(&shutdown);
         std::thread::Builder::new()
             .name("larp-webapp-capture".into())
@@ -455,6 +469,7 @@ pub fn run_webapp_host(args: WebAppHostArgs) -> i32 {
                     height,
                     target_fps,
                     streaming_bg,
+                    ready_bg,
                     shutdown_bg,
                 );
             })
@@ -552,6 +567,22 @@ pub fn run_webapp_host(args: WebAppHostArgs) -> i32 {
             Event::UserEvent(WebAppHostEvent::Navigate(url)) => {
                 let _ = webview.load_url(&url);
             }
+            Event::UserEvent(WebAppHostEvent::ReadyAck(id)) => {
+                if id == epoch.load(Ordering::Acquire) {
+                    // A redirect replaces the SDK after Welcome/Focus. Restore focus
+                    // only for the current document while the phone is still active.
+                    if streaming_loop.load(Ordering::Acquire) {
+                        let _ = webview.evaluate_script(
+                            "if (window.larpPhoneApp?.focused === false) { window.__larpPhoneAppDispatch?.({type:'lifecycle',state:'focus'}); }",
+                        );
+                    }
+                    ready.store(true, Ordering::Release);
+                }
+            }
+            Event::UserEvent(WebAppHostEvent::Disconnected) => {
+                ready.store(false, Ordering::Release);
+                streaming_loop.store(false, Ordering::Release);
+            }
             Event::UserEvent(WebAppHostEvent::SetStreaming(active)) => {
                 streaming_loop.store(active, Ordering::SeqCst);
             }
@@ -577,6 +608,7 @@ fn run_pipe_capture_loop(
     height: u32,
     fps: u32,
     streaming: Arc<AtomicBool>,
+    ready: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
 ) {
     let Some(mut capturer) = PrintWindowBackend::new(hwnd_raw, width, height) else {
@@ -591,12 +623,12 @@ fn run_pipe_capture_loop(
     let h16 = height as u16;
 
     while !shutdown.load(Ordering::Relaxed) {
-        if !streaming.load(Ordering::Relaxed) {
+        if !streaming.load(Ordering::Acquire) || !ready.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(40));
             continue;
         }
         let t0 = Instant::now();
-        if capturer.capture_bgra(&mut bgra) {
+        if capturer.capture_bgra(&mut bgra) && ready.load(Ordering::Acquire) && streaming.load(Ordering::Acquire) {
             if let Err(err) = client.send_bgra(w16, h16, &bgra) {
                 tracing::debug!("frame pipe send error for {}: {}", app_id, err);
                 std::thread::sleep(Duration::from_millis(80));
@@ -615,7 +647,7 @@ fn send_one_shot_ctrl_toast(ctrl_pipe: &str, app_id: &str, text: &str) {
     let mut client = CtrlPipeClient::new(ctrl_pipe);
     if client.connect().is_ok() {
         let _ = client.send_line(
-            &json!({ "type": "hello", "protocol_version": 1, "app_id": app_id }).to_string(),
+            &json!({ "type": "hello", "protocol_version": larp_phone_protocol::PHONE_PROTOCOL_VERSION, "app_id": app_id }).to_string(),
         );
         let _ = client.send_line(
             &json!({ "type": "toast", "text": text, "duration_ms": 3000 }).to_string(),
@@ -673,34 +705,18 @@ pub fn run_manager_window(target_port: u16, webview_data_dir: PathBuf, locale: &
     let mut web_context = WebContext::new(Some(webview_data_dir));
     // Direct loopback proxy avoids Chromium V8 PAC evaluation latency (1-2s faster cold start).
     let browser_args = format!(
-        "--proxy-server=http://127.0.0.1:{} --unsafely-treat-insecure-origin-as-secure={}",
+        "--disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --proxy-server=http://127.0.0.1:{} --unsafely-treat-insecure-origin-as-secure={}",
         router.port(),
         router.origin()
     );
     let url = format!("{}/", router.origin());
     let ipc_proxy = event_loop.create_proxy();
-    let load_proxy = event_loop.create_proxy();
-    let fb_proxy = event_loop.create_proxy();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(1800));
-        let _ = fb_proxy.send_event(ManagerEvent::Reveal);
-    });
-
     let _webview = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_background_color(DARK_BG_RGBA)
         .with_url(&url)
         .with_additional_browser_args(browser_args)
-        .with_on_page_load_handler(move |ev, _| {
-            if matches!(ev, PageLoadEvent::Finished) {
-                let p = load_proxy.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(120));
-                    let _ = p.send_event(ManagerEvent::Reveal);
-                });
-            }
-        })
         .with_ipc_handler(move |req| {
-            if req.body().contains("ready_to_show") {
+            if req.body() == r#"{"type":"ready_to_show"}"# {
                 let _ = ipc_proxy.send_event(ManagerEvent::Reveal);
             }
         })
@@ -745,6 +761,8 @@ pub enum OsWebViewCommand {
 pub struct OsWebViewHandle {
     proxy: Mutex<Option<EventLoopProxy<OsWebViewCommand>>>,
     capture_active: AtomicBool,
+    painted: AtomicBool,
+    shutdown_requested: AtomicBool,
     latest_frame: Mutex<(u64, Vec<u8>)>,
 }
 
@@ -753,12 +771,18 @@ impl OsWebViewHandle {
         Arc::new(Self {
             proxy: Mutex::new(None),
             capture_active: AtomicBool::new(false),
+            painted: AtomicBool::new(false),
+            shutdown_requested: AtomicBool::new(false),
             latest_frame: Mutex::new((0, vec![0u8; (width as usize) * (height as usize) * 4])),
         })
     }
 
     pub fn set_capture_active(&self, active: bool) {
         self.capture_active.store(active, Ordering::Release);
+    }
+
+    pub fn painted(&self) -> bool {
+        self.painted.load(Ordering::Acquire)
     }
 
     pub fn push_state_json(&self, state_json: String) {
@@ -768,6 +792,7 @@ impl OsWebViewHandle {
     }
 
     pub fn shutdown(&self) {
+        self.shutdown_requested.store(true, Ordering::Release);
         self.capture_active.store(false, Ordering::Release);
         if let Some(ref p) = *self.proxy.lock().unwrap_or_else(|e| e.into_inner()) {
             let _ = p.send_event(OsWebViewCommand::Shutdown);
@@ -830,12 +855,17 @@ pub fn run_os_webview_host(
     let mut event_loop = EventLoopBuilder::<OsWebViewCommand>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     *handle.proxy.lock().unwrap_or_else(|e| e.into_inner()) = Some(proxy);
+    // The game watcher can request shutdown before the event proxy exists.
+    if handle.shutdown_requested.load(Ordering::Acquire) {
+        return;
+    }
 
     let window = WindowBuilder::new()
         .with_title("Vice Phone OS")
         .with_inner_size(PhysicalSize::new(DEFAULT_WIDTH, DEFAULT_HEIGHT))
         .with_resizable(false)
         .with_decorations(false)
+        .with_visible(false)
         .build(&event_loop)
         .expect("failed to create OS WebView window");
     configure_hidden_tool_window(window.hwnd() as isize, DEFAULT_WIDTH, DEFAULT_HEIGHT);
@@ -848,10 +878,16 @@ pub fn run_os_webview_host(
         router.origin()
     );
     let url = format!("{}/os", router.origin());
+    let painted_ipc = handle.clone();
     let webview = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_background_color(DARK_BG_RGBA)
         .with_url(&url)
         .with_additional_browser_args(browser_args)
+        .with_ipc_handler(move |req| {
+            if req.body() == "os_ready" {
+                painted_ipc.painted.store(true, Ordering::Release);
+            }
+        })
         .build(&window)
         .expect("failed to create OS WebView2");
 
@@ -870,7 +906,7 @@ pub fn run_os_webview_host(
             let mut scratch = vec![0u8; (DEFAULT_WIDTH as usize) * (DEFAULT_HEIGHT as usize) * 4];
             let mut seq = 0u64;
             while !shutdown_cap_bg.load(Ordering::Relaxed) {
-                if !handle_bg.capture_active.load(Ordering::Acquire) {
+                if !handle_bg.painted() || !handle_bg.capture_active.load(Ordering::Acquire) {
                     std::thread::sleep(Duration::from_millis(40));
                     continue;
                 }
@@ -896,6 +932,7 @@ pub fn run_os_webview_host(
         }) & !1;
         let win = WindowBuilder::new()
             .with_title(&app.title)
+            .with_visible(false)
             .with_inner_size(PhysicalSize::new(height / 2, height))
             .with_resizable(false)
             .with_window_icon(tao::window::Icon::from_resource(1, None).ok())
@@ -929,6 +966,9 @@ pub fn run_os_webview_host(
                                 0, 0, DEFAULT_WIDTH as i32, DEFAULT_HEIGHT as i32,
                                 Some(pixels.as_ptr().cast()), &info, DIB_RGB_COLORS, SRCCOPY);
                             ReleaseDC(Some(hwnd), dc);
+                            if !win.is_visible() {
+                                win.set_visible(true);
+                            }
                         }
                     }
                 }

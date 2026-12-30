@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "static-notes",
   "version": "0.1.0",
-  "min_phone_protocol": 1,
+  "min_phone_protocol": 2,
   "name": "静态备忘录",
   "subtitle": "纯 H5 示例",
   "accent": "#10b981",

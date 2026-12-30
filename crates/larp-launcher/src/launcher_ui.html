@@ -634,7 +634,7 @@
     state = Object.assign(state, window.__LAUNCHER_INIT_STATE__);
     render();
     // Reveal window once DOM & styles are painted (zero white flash)
-    setTimeout(() => post({ type: 'ready_to_show' }), 20);
+    requestAnimationFrame(() => requestAnimationFrame(() => post({ type: 'ready_to_show' })));
   } else {
     post({ type: 'ready' });
   }

@@ -62,7 +62,7 @@ pub fn configure_hidden_tool_window(hwnd_raw: isize, width: u32, height: u32) {
             0,
             width as i32,
             height as i32,
-            SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            SWP_NOACTIVATE | SWP_FRAMECHANGED | windows::Win32::UI::WindowsAndMessaging::SWP_SHOWWINDOW,
         );
     }
 }

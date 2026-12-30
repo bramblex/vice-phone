@@ -1,13 +1,35 @@
 #[path = "../larp-patch/whatup_link.rs"]
 mod link;
 use link::*;
+use std::path::Path;
 use std::sync::atomic::Ordering;
+
+// The layout survives a game restart. Badge bits, reminders and launch state do not.
+pub(super) fn cached_catalog(path: &Path) -> Vec<u64> {
+    let Some(ids) = std::fs::read(path).ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<u32>>(&bytes).ok())
+    else { return Vec::new() };
+    if ids.len() > MAX || ids.iter().enumerate().any(|(i, &id)| {
+        id == 0 || id == REMINDERS || ids[..i].contains(&id)
+    }) {
+        return Vec::new();
+    }
+    ids.into_iter().map(u64::from).collect()
+}
+
+pub(super) fn save_catalog(path: &Path, rows: &[u64]) -> std::io::Result<()> {
+    let ids: Vec<u32> = rows.iter().map(|&row| row as u32).collect();
+    let pending = path.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&pending, serde_json::to_vec(&ids)?)?;
+    std::fs::rename(pending, path)
+}
 
 #[derive(Default)]
 pub(super) struct Inbox {
     armed: Option<u32>,
     pub(super) rows: Vec<u64>,
     pub(super) reminder_count: Option<u32>,
+    pub(super) weather: Option<(u32, i8)>,
     refresh: u64,
     pending: Option<(Link, u64)>,
 }
@@ -30,11 +52,13 @@ impl Inbox {
         self.refresh = current + 200;
         let link = pid.and_then(|p| Link::map(p, false));
         // A reminder update need not change a single app or badge.
-        self.reminder_count = link.as_ref().and_then(|l| l.reminder_count(now()));
+        self.reminder_count = link.as_ref().and_then(|l| l.reminder_count(current));
+        self.weather = link.as_ref().and_then(|l| l.weather(current));
         let Some(rows) = link.and_then(|l| l.catalog()) else {
             return false;
         };
-        if rows == self.rows {
+        // An empty grid during initialization cannot describe a usable home screen.
+        if rows.is_empty() || rows == self.rows {
             return false;
         }
         self.rows = rows;
@@ -141,6 +165,36 @@ pub(super) fn tile(row: u64, locale: &str) -> OsTileDto {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cached_layout_keeps_order_but_never_badges_or_invalid_ids() {
+        let path = std::env::temp_dir().join(format!("vice-catalog-{}.json", std::process::id()));
+        let ids = [u64::from(SMS_ID), u64::from(SETTINGS_ID)];
+        save_catalog(&path, &[ids[0] | (1 << 32), ids[1]]).unwrap();
+        assert_eq!(cached_catalog(&path), ids);
+        save_catalog(&path, &[ids[1], ids[0]]).unwrap();
+        assert_eq!(cached_catalog(&path), [ids[1], ids[0]]);
+        for bad in ["[", "[0]", "[2,2]", "[4294967295]", "[4294967296]"] {
+            std::fs::write(&path, bad).unwrap();
+            assert!(cached_catalog(&path).is_empty());
+        }
+        std::fs::remove_file(&path).unwrap();
+        assert!(cached_catalog(&path).is_empty());
+    }
+    #[test]
+    fn cached_catalog_survives_empty_read_then_tracks_live_additions_and_removals() {
+        let pid = std::process::id() ^ 0x3600_0000;
+        let game = Link::map(pid, true).unwrap();
+        let mut inbox = Inbox { rows: vec![SMS_ID.into()], ..Default::default() };
+        game.publish(&[]);
+        assert!(!inbox.update(Some(pid)));
+        assert_eq!(inbox.rows, [u64::from(SMS_ID)]);
+        for rows in [vec![u64::from(SMS_ID) | (1 << 32), SETTINGS_ID.into()], vec![SETTINGS_ID.into()]] {
+            game.publish(&rows);
+            inbox.refresh = 0;
+            assert!(inbox.update(Some(pid)));
+            assert_eq!(inbox.rows, rows);
+        }
+    }
     #[test]
     fn reminder_count_updates_without_changing_grid_or_badges() {
         let pid = std::process::id() ^ 0x3000_0000;

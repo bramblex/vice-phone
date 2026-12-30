@@ -40,6 +40,7 @@ HTML = f"""<!DOCTYPE html>
   let count = Number(localStorage.getItem('py_demo_cnt') || 0);
   const render = () => {{ document.getElementById('cnt').textContent = String(count); }};
   render();
+  app?.ready();
   app?.onInput(async ({{ key, phase }}) => {{
     if (phase === 'release') return;
     if (key === 'confirm') {{

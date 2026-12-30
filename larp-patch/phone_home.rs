@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 
 const SOURCE: &str = r#"
 // Native 512x1024 RGBA8 grid. Each pair is a byte offset and packed RGB.
-// Keep this test identical to the offline capture classifier.
+// The first 8 predicate bytes are consumed by D3D12. Byte 8 tracks the opening clear.
 ByteAddressBuffer pixels : register(t0);
 RWByteAddressBuffer predicate : register(u0);
 static const uint2 points[126] = {
@@ -56,19 +56,52 @@ static const uint2 points[126] = {
     uint2(1581872,0x868486), uint2(1483568,0xffffff), uint2(1499888,0x868486),
     uint2(1565552,0x888888), uint2(1500016,0xffffff), uint2(1565424,0x868486)
 };
-groupshared uint hits;
+// Unobscured home margins persist while icon outlines load and the grid
+// fades away. Include the card boundary and bottom edge to exclude detail views.
+static const uint2 surround[12] = {
+    uint2(630928, 0x9a7c81), uint2(599856, 0xb2957b), uint2(1466608, 0x847d55),
+    uint2(1582576, 0x767563), uint2(1826928, 0x949652), uint2(1828656, 0x84827b),
+    uint2(2024464, 0x7b7a65), uint2(2040400, 0x797d63), uint2(2057232, 0x7b7c65),
+    uint2(385136, 0x896d7b), uint2(419568, 0x63564e), uint2(993040, 0x847d5d)
+};
+groupshared uint hits, different, margins;
 int3 rgb(uint v) { return int3(v & 255, (v >> 8) & 255, (v >> 16) & 255); }
 [numthreads(128,1,1)]
 void main(uint lane : SV_GroupIndex) {
-    if (lane == 0) hits = 0;
+    if (lane == 0) { hits = 0; different = 0; margins = 0; }
     GroupMemoryBarrierWithGroupSync();
+    uint first = pixels.Load(0);
+    // The phone material shows its keypad through a transparent surface.
+    // Verify the entire clear, including alpha, so a tiny glyph on black
+    // never counts as a clear. Ordinary frames exit on the first mismatch.
+    if (first == 0 || first == 0xff000000u) {
+        [loop] for (uint offset = lane * 16; offset < 512 * 1024 * 4; offset += 128 * 16) {
+            if (any(pixels.Load4(offset) != first)) {
+                InterlockedOr(different, 1);
+                break;
+            }
+        }
+    }
+    if (lane < 12) {
+        uint2 edge = surround[lane];
+        if (all(abs(rgb(pixels.Load(edge.x)) - rgb(edge.y)) <= 4))
+            InterlockedAdd(margins, 1);
+    }
     if (lane < 126) {
         uint2 pt = points[lane];
         if (all(abs(rgb(pixels.Load(pt.x)) - rgb(pt.y)) <= 34))
             InterlockedAdd(hits, 1);
     }
     GroupMemoryBarrierWithGroupSync();
-    if (lane == 0) predicate.Store2(0, uint2(hits >= 82 ? 1u : 0u, 0u));
+    if (lane == 0) {
+        // Only the opaque black immediately following a transparent clear
+        // belongs to unlock. Any content ends this sequence, even within
+        // the same title frame. Never carry it across a native app screen.
+        bool opening = different == 0 && (first == 0 ||
+            (first == 0xff000000u && predicate.Load(8) == 1u));
+        bool replace = hits >= 82 || margins == 12 || opening;
+        predicate.Store4(0, uint4(replace ? 1u : 0u, 0u, opening ? 1u : 0u, 0u));
+    }
 }
 "#;
 
@@ -131,7 +164,7 @@ fn create(device: &ID3D12Device) -> windows::core::Result<Pass> {
         root,
         pso,
         scratch: buffer(device, 512 * 1024 * 4, D3D12_RESOURCE_FLAG_NONE)?,
-        decision: buffer(device, 8, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)?,
+        decision: buffer(device, 16, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)?,
     })
 }
 

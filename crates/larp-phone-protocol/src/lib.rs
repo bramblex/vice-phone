@@ -22,7 +22,7 @@ pub const LPS1_MAGIC: [u8; 4] = *b"LPS1";
 pub const LPS1_VERSION: u32 = 1;
 pub const LPST_MAGIC: [u8; 4] = *b"LPST";
 pub const LPST_VERSION: u32 = 1;
-pub const PHONE_PROTOCOL_VERSION: u32 = 1;
+pub const PHONE_PROTOCOL_VERSION: u32 = 2;
 /// Additive host feature flags advertised in `PhoneToAppMessage::Welcome`.
 pub const HOST_FEATURES: &[&str] = &[
     "hud_overlay_v1",
@@ -30,6 +30,7 @@ pub const HOST_FEATURES: &[&str] = &[
     "input_mode_v1",
     "i18n_v1",
     "widget_v1",
+    "ready_v2",
 ];
 
 pub const LOCALE_AUTO: &str = "auto";
@@ -658,6 +659,7 @@ pub enum AudioFocusAction {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PhoneToAppMessage {
+    ReadyAck { epoch: u64 },
     Welcome {
         protocol_version: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -703,8 +705,9 @@ pub enum PhoneToAppMessage {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AppToPhoneMessage {
+    Loading,
+    Ready { epoch: u64 },
     Hello {
-        #[serde(default = "default_proto_ver")]
         protocol_version: u32,
         app_id: String,
         #[serde(default)]
@@ -760,10 +763,6 @@ pub enum AppToPhoneMessage {
         #[serde(default)]
         ts: u64,
     },
-}
-
-fn default_proto_ver() -> u32 {
-    PHONE_PROTOCOL_VERSION
 }
 
 fn default_schema_version() -> u32 {
@@ -983,7 +982,6 @@ pub struct AppManifest {
     pub id: String,
     #[serde(default = "default_app_version")]
     pub version: String,
-    #[serde(default = "default_proto_ver", alias = "min_hub_protocol")]
     pub min_phone_protocol: u32,
     #[serde(default)]
     pub runtime: AppRuntime,
@@ -1067,7 +1065,6 @@ pub struct RegistryEntry {
     pub description: String,
     #[serde(default)]
     pub version: String,
-    #[serde(default = "default_proto_ver")]
     pub min_phone_protocol: u32,
     #[serde(default)]
     pub runtime: AppRuntime,
@@ -1166,8 +1163,19 @@ mod tests {
     }
 
     #[test]
+    fn ready_handshake_requires_an_explicit_protocol_and_document() {
+        assert!(serde_json::from_str::<AppToPhoneMessage>(r#"{"type":"hello","app_id":"a"}"#).is_err());
+        assert!(serde_json::from_str::<AppToPhoneMessage>(r#"{"type":"ready"}"#).is_err());
+        let ready = serde_json::from_str::<AppToPhoneMessage>(r#"{"type":"ready","epoch":7}"#).unwrap();
+        assert!(matches!(ready, AppToPhoneMessage::Ready { epoch: 7 }));
+        assert_eq!(serde_json::to_value(PhoneToAppMessage::ReadyAck { epoch: 7 }).unwrap(),
+                   serde_json::json!({"type":"ready_ack","epoch":7}));
+    }
+
+    #[test]
     fn manifest_defaults_to_webapp_runtime() {
         let json = r#"{
+            "min_phone_protocol": 2,
             "id": "demo-web",
             "name": "Demo Web",
             "webapp": {
@@ -1183,6 +1191,7 @@ mod tests {
     #[test]
     fn manifest_explicit_native_runtime() {
         let json = r#"{
+            "min_phone_protocol": 2,
             "id": "gba-emu",
             "runtime": "native",
             "name": "GBA",
@@ -1270,6 +1279,7 @@ mod tests {
 
         let mf_json = r##"{
             "schema_version": 1,
+            "min_phone_protocol": 2,
             "id": "future-app",
             "name": "Future",
             "webapp": { "url": "/index.html" },

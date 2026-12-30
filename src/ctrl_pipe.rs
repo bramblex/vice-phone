@@ -126,6 +126,7 @@ async fn handle_ctrl_client(
         };
         match parsed {
             AppToPhoneMessage::Hello {
+                protocol_version,
                 app_id,
                 name,
                 subtitle,
@@ -136,6 +137,9 @@ async fn handle_ctrl_client(
                 capabilities,
                 ..
             } => {
+                if protocol_version != larp_phone_protocol::PHONE_PROTOCOL_VERSION || registered_id.is_some() {
+                    break;
+                }
                 let clean_id = app_id.trim().to_string();
                 if clean_id.is_empty() {
                     continue;
@@ -165,6 +169,7 @@ async fn handle_ctrl_client(
                 if let Some(ref app_id) = registered_id {
                     let _ = shared.cmd_tx.send(PhoneCommand::AppMessage {
                         app_id: app_id.clone(),
+                        conn_id,
                         msg: other,
                     });
                 }
@@ -291,7 +296,7 @@ mod tests {
             .expect("receive pong")
             .unwrap();
         match pong_cmd {
-            PhoneCommand::AppMessage { app_id, msg } => {
+            PhoneCommand::AppMessage { app_id, msg, .. } => {
                 assert_eq!(app_id, "unit-demo");
                 assert!(matches!(msg, AppToPhoneMessage::Pong { ts: 777 }));
             }

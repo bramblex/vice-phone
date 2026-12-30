@@ -6,7 +6,6 @@ mod shortcut_icon;
 mod win_shell;
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use larp_phone_protocol::{LOCALE_ZH_CN, normalize_locale_pref};
 use serde_json::{Value, json};
@@ -15,7 +14,7 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::windows::WindowExtWindows;
 use tao::window::WindowBuilder;
-use wry::{PageLoadEvent, WebContext, WebViewBuilder};
+use wry::{WebContext, WebViewBuilder, WebViewBuilderExtWindows};
 
 use crate::launch::{is_any_game_running, launch_game, open_phone_manager};
 use crate::layout::{LauncherState, RuntimeLayout};
@@ -29,7 +28,6 @@ const LAUNCHER_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/launcher_ui.
 #[derive(Debug)]
 enum AppEvent {
     Ipc(String),
-    Reveal,
 }
 
 fn build_state_data(layout: &RuntimeLayout) -> Value {
@@ -103,22 +101,11 @@ fn main() {
 
     // Pre-inject initial state synchronously so first paint has real UI (zero "Loading..." / zero white flash).
     let init_script = format!("window.__LAUNCHER_INIT_STATE__ = {};", build_state_data(&layout));
-    let load_proxy = event_loop.create_proxy();
-    let fallback_proxy = event_loop.create_proxy();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(1500));
-        let _ = fallback_proxy.send_event(AppEvent::Reveal);
-    });
-
     let webview = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_background_color((12, 10, 20, 255))
+        .with_additional_browser_args("--disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding")
         .with_initialization_script(&init_script)
         .with_html(LAUNCHER_HTML)
-        .with_on_page_load_handler(move |ev, _| {
-            if matches!(ev, PageLoadEvent::Finished) {
-                let _ = load_proxy.send_event(AppEvent::Reveal);
-            }
-        })
         .with_ipc_handler(move |req| {
             let _ = proxy.send_event(AppEvent::Ipc(req.body().to_string()));
         })
@@ -134,13 +121,6 @@ fn main() {
                 ..
             } => {
                 *control_flow = ControlFlow::Exit;
-            }
-            Event::UserEvent(AppEvent::Reveal) => {
-                if !revealed {
-                    revealed = true;
-                    window.set_visible(true);
-                    window.set_focus();
-                }
             }
             Event::UserEvent(AppEvent::Ipc(raw)) => {
                 let Ok(msg) = serde_json::from_str::<Value>(&raw) else {

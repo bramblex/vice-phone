@@ -12,8 +12,8 @@
 //!   Shared Memory (`LPS1` binary protocol, default `Local\LarpPhoneStreamFB`) into a
 //!   ring of persistently-mapped D3D12 upload buffers and blits it onto the matched
 //!   phone Render Target via Enhanced Barriers + `CopyTextureRegion`.
-//! - In Vice mode the GPU covers only the native home grid. The last desktop
-//!   or the built-in startup image remains available without a writer or timer.
+//! - In Vice mode the GPU covers the opening clears and home screen, including
+//!   its empty grid. The last desktop or splash needs no writer or timer.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -43,6 +43,10 @@ use windows::core::Interface;
 
 #[path = "phone_home.rs"]
 mod phone_home;
+#[path = "phone_lock.rs"]
+pub(crate) mod phone_lock;
+#[path = "phone_capture.rs"]
+pub(crate) mod phone_capture;
 
 use crate::barriers::{
     ACCESS_COPY_DEST, LAYOUT_COMMON, LAYOUT_COPY_DEST, LAYOUT_GENERIC_READ, LAYOUT_RENDER_TARGET,
@@ -379,6 +383,7 @@ fn write_startup(pixels: &mut [u8]) {
 }
 
 struct PhoneStreamState {
+    capture: phone_capture::Request,
     native_frame: Option<NativePhoneFrame>,
     native_open: bool,
     config: Config,
@@ -420,6 +425,7 @@ struct PhoneStreamState {
 impl Default for PhoneStreamState {
     fn default() -> Self {
         Self {
+            capture: phone_capture::Request::default(),
             native_frame: None,
             native_open: false,
             config: Config::default(),
@@ -587,6 +593,7 @@ pub(crate) fn after_title_barriers(list: &crate::host::HostList, textures: &[Tex
             continue;
         }
 
+        let capture = state.capture.begin(&list.list7, resource, t, &desc);
         let outcome = if cfg.mode == StreamMode::Off || (cfg.mode == StreamMode::Shm && !vice) {
             Injection::None
         } else {
@@ -594,6 +601,9 @@ pub(crate) fn after_title_barriers(list: &crate::host::HostList, textures: &[Tex
                 state.inject_frame(list, resource, &desc, *t, fmt, kind, &cfg, now)
             })
         };
+        if let Some(slot) = capture {
+            phone_capture::end(slot, &list.list7, resource, t);
+        }
         if outcome != Injection::None {
             state.matched_blits_since_log += 1;
         }
@@ -659,6 +669,7 @@ impl PhoneStreamState {
                 return;
             }
         };
+        self.capture.poll(&path);
         let stamp = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
         if self.config_path.as_ref() == Some(&path) && self.config_mtime == Some(stamp) {
             return;

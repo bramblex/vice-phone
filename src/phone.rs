@@ -38,9 +38,7 @@ use crate::music::{MusicEngine, MusicSnapshot};
 pub const HOME_GRID_COLS: usize = 4;
 pub const HOME_GRID_ROWS: usize = 6;
 
-// Preserve an app through a missed RT observation. This never extends input ownership.
-// Same deadline as the game's HIJACK_LEASE_MS and LPS1 input_acknowledged.
-// A stale sequence is not an explicit (0, 0) close.
+// Debounce visibility only. Neither a missed RT nor a closed mapper ends an app session.
 const DESKTOP_GAP: Duration = Duration::from_millis(300);
 const ACTIVE_APP_GAP: Duration = Duration::from_millis(650);
 const RT_STALL_TIMEOUT: Duration = Duration::from_millis(180);
@@ -314,6 +312,41 @@ pub enum PhoneState {
     AppActive,
 }
 
+// A state push, WebView paint and PrintWindow capture run on separate threads.
+// Match the painted corner in os_ui.html, never the last requested screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OsSurface {
+    Desktop,
+    Panel,
+    Loading,
+    Overlay,
+}
+
+impl OsSurface {
+    fn accept(self, frame: &mut [u8]) -> bool {
+        let stride = DEFAULT_WIDTH as usize * 4;
+        let actual = match frame[stride + 4..stride + 7] {
+            [192..=255, ..=64, 192..=255] => Self::Overlay, // existing magenta chroma key
+            [192..=255, ..=64, ..=64] => Self::Desktop,
+            [..=64, 192..=255, ..=64] => Self::Panel,
+            [..=64, ..=64, 192..=255] => Self::Loading,
+            _ => return false, // unpainted WebView
+        };
+        if actual != self {
+            return false;
+        }
+        if actual != Self::Overlay {
+            // The corner contains only wallpaper. Cover up to 4x display scaling.
+            for row in frame.chunks_exact_mut(stride).take(12) {
+                for x in 0..12 {
+                    row.copy_within(48..52, x * 4);
+                }
+            }
+        }
+        true
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HomeView {
@@ -351,6 +384,7 @@ pub enum PhoneCommand {
     },
     AppMessage {
         app_id: String,
+        conn_id: u64,
         msg: AppToPhoneMessage,
     },
     AppDisconnected {
@@ -425,6 +459,7 @@ impl SettingsTab {
 
 struct SettingsUiState {
     native_settings: bool,
+    confirm_restart: bool,
     tab: SettingsTab,
     focus: usize,
     app_detail_id: Option<String>,
@@ -435,6 +470,7 @@ impl Default for SettingsUiState {
     fn default() -> Self {
         Self {
             native_settings: false,
+            confirm_restart: false,
             tab: SettingsTab::Overlay,
             focus: 0,
             app_detail_id: None,
@@ -444,9 +480,34 @@ impl Default for SettingsUiState {
 }
 
 const OVERLAY_SETTINGS_COUNT: usize = 7;
-const NATIVE_SETTINGS_ROW: usize = 4;
+const RESTART_ROW: usize = 4;
+const NATIVE_SETTINGS_ROW: usize = RESTART_ROW + 1;
+
+#[derive(Debug, PartialEq, Eq)]
+enum RestartAction {
+    Pass,
+    Handled,
+    Restart,
+}
 
 impl SettingsUiState {
+    fn restart_input(&mut self, key: LogicalKey, phase: KeyPhase) -> RestartAction {
+        if self.confirm_restart {
+            if phase == KeyPhase::Press && matches!(key, LogicalKey::Confirm | LogicalKey::Back) {
+                self.confirm_restart = false;
+                if key == LogicalKey::Confirm {
+                    return RestartAction::Restart;
+                }
+            }
+            return RestartAction::Handled;
+        }
+        if self.tab == SettingsTab::System && self.focus == RESTART_ROW && key == LogicalKey::Confirm {
+            self.confirm_restart = phase == KeyPhase::Press;
+            return RestartAction::Handled;
+        }
+        RestartAction::Pass
+    }
+
     fn update_native_settings(&mut self, rows: &[u64]) {
         self.native_settings = rows.iter().any(|&row| row as u32 == whatup::SETTINGS_ID);
         if !self.native_settings && self.tab == SettingsTab::System && self.focus == NATIVE_SETTINGS_ROW {
@@ -474,6 +535,7 @@ struct ActiveHudNotification {
 }
 
 struct LiveApp {
+    ready: bool,
     conn_id: u64,
     tx: UnboundedSender<PhoneToAppMessage>,
     meta: EphemeralAppMeta,
@@ -621,17 +683,28 @@ pub fn run_phone_loop(
     let mut music_settings_focus: usize = 0;
     let mut settings_ui = SettingsUiState::default();
     let mut home_focus: usize = 0;
+    let catalog_path = shared.config_path.with_extension("native-apps.json");
+    if in_game && !shared.test_app {
+        inbox.rows = whatup::cached_catalog(&catalog_path);
+        settings_ui.update_native_settings(&inbox.rows);
+        if !inbox.rows.is_empty() {
+            home_focus = 1; // First shortcut, after the reminders card.
+        }
+    }
+    // Signed travel preserves direction across wraparound and coalesced UI updates.
+    let mut page_travel: i64 = 0;
     let mut home_column = 0;
     let mut widget_text = HashMap::<String, String>::new();
     let mut widget_profile = shared.snapshot_config().effective_active_profile();
     let mut active_app_id: Option<String> = None;
 
     let mut native_phone = NativePhone::default();
+    let mut app_suspended = false;
     let mut last_status_reopen = Instant::now();
 
     let mut live_apps: HashMap<String, LiveApp> = HashMap::new();
     let mut spawned = AppProcessManager::new();
-    let mut reconnect: Option<(String, Instant)> = None;
+    let mut disconnected_app: Option<String> = None;
     let mut unread_badges: HashMap<String, u32> = HashMap::new();
     let mut last_pushed_settings: HashMap<String, (String, serde_json::Value)> = HashMap::new();
     let mut toast: Option<(String, Instant)> = None;
@@ -640,6 +713,7 @@ pub fn run_phone_loop(
     let mut overlay_frame_buf = vec![0u8; frame_bytes];
     let mut last_os_frame_seq = 0u64;
     let mut last_ui_json = String::new();
+    let mut previous_render_state = None;
     let mut last_ui_push = Instant::now() - Duration::from_secs(1);
     let mut last_heartbeat = Instant::now() - Duration::from_secs(1);
     let mut last_status_sync = Instant::now() - Duration::from_secs(1);
@@ -718,14 +792,7 @@ pub fn run_phone_loop(
         // 1. Drain async commands from CtrlPipeServer & internal HTTP server
         while let Ok(cmd) = cmd_rx.try_recv() {
             match cmd {
-                PhoneCommand::Shutdown => {
-                    for (_, a) in live_apps.iter() {
-                        let _ = a.tx.send(PhoneToAppMessage::Lifecycle {
-                            state: LifecycleState::Terminate,
-                        });
-                    }
-                    break 'main_loop;
-                }
+                PhoneCommand::Shutdown => break 'main_loop,
                 PhoneCommand::UpdateConfig(mut new_cfg) => {
                     if new_cfg.active_profile.trim().is_empty() {
                         new_cfg.active_profile = "default".into();
@@ -884,9 +951,13 @@ pub fn run_phone_loop(
                     capabilities,
                     tx,
                 } => {
+                    if active_app_id.as_ref() == Some(&app_id) {
+                        frame_coord.set_active_app(None);
+                    }
                     live_apps.insert(
                         app_id.clone(),
                         LiveApp {
+                            ready: false,
                             conn_id,
                             tx: tx.clone(),
                             held_keys: Default::default(),
@@ -917,7 +988,7 @@ pub fn run_phone_loop(
                         .unwrap_or_else(|| serde_json::json!({}));
                     last_pushed_settings.insert(app_id.clone(), (active_set.clone(), effective_settings.clone()));
 
-                    let is_active = active_app_id.as_deref() == Some(app_id.as_str())
+                    let is_active = !app_suspended && active_app_id.as_deref() == Some(app_id.as_str())
                         && state == PhoneState::AppActive;
                     let _ = tx.send(PhoneToAppMessage::Welcome {
                         protocol_version: PHONE_PROTOCOL_VERSION,
@@ -941,7 +1012,29 @@ pub fn run_phone_loop(
                     }
                     tracing::info!("app connected: {}", app_id);
                 }
-                PhoneCommand::AppMessage { app_id, msg } => match msg {
+                PhoneCommand::AppMessage { ref app_id, conn_id, .. }
+                    if !live_apps.get(app_id).is_some_and(|app| app.conn_id == conn_id) => continue,
+                PhoneCommand::AppMessage { app_id, msg, .. } => match msg {
+                    AppToPhoneMessage::Loading => {
+                        if let Some(app) = live_apps.get_mut(&app_id) {
+                            app.ready = false;
+                            app.release_keys();
+                        }
+                        if active_app_id.as_ref() == Some(&app_id) {
+                            frame_coord.set_active_app(None);
+                        }
+                    }
+                    AppToPhoneMessage::Ready { epoch } => {
+                        if let Some(app) = live_apps.get_mut(&app_id) {
+                            app.ready = true;
+                            if active_app_id.as_ref() == Some(&app_id) {
+                                frame_coord.set_active_app(Some(app_id));
+                            }
+                            // Open the frame gate before acknowledging a producer that may
+                            // submit just one static frame (for example the GBA ROM list).
+                            let _ = app.tx.send(PhoneToAppMessage::ReadyAck { epoch });
+                        }
+                    }
                     AppToPhoneMessage::Exit { reason } => {
                         tracing::info!("app {} requested exit: {:?}", app_id, reason);
                         let keep_bg_audio = app_has_background_audio(&app_id, &live_apps, &resolved_cache);
@@ -991,7 +1084,7 @@ pub fn run_phone_loop(
                         silent,
                         tag: _,
                     } => {
-                        let is_fg = active_app_id.as_deref() == Some(app_id.as_str())
+                        let is_fg = !app_suspended && active_app_id.as_deref() == Some(app_id.as_str())
                             && state == PhoneState::AppActive;
                         if let Some(n) = badge_count {
                             if n == 0 {
@@ -1069,13 +1162,11 @@ pub fn run_phone_loop(
                         false,
                     );
                     if active_app_id.as_deref() == Some(app_id.as_str()) && state == PhoneState::AppActive {
-                        // webapp-host retries the control pipe after 600 ms. Keep the
-                        // foreground selection so Welcome + Focus resume the same page.
-                        let retry = spawned.contains_key(&app_id)
-                            && resolved_cache.iter().any(|a| a.id == app_id && a.webapp.is_some());
-                        let grace = if retry { Duration::from_secs(2) } else { Duration::ZERO };
-                        tracing::warn!("control pipe lost: {app_id} conn={conn_id}, grace={grace:?}");
-                        reconnect = Some((app_id, Instant::now() + grace));
+                        // An owned process can reconnect after an arbitrarily long pause.
+                        // Only its exit, or a deliberate user action, ends that session.
+                        tracing::warn!("control pipe lost: {app_id} conn={conn_id}");
+                        frame_coord.set_active_app(None);
+                        disconnected_app = Some(app_id);
                     }
                 }
                 PhoneCommand::WebForceEnterPhone => {
@@ -1233,11 +1324,11 @@ pub fn run_phone_loop(
             }
         }
 
-        if let Some((app_id, deadline)) = reconnect.as_ref() {
+        if let Some(app_id) = disconnected_app.as_ref() {
             let active = (state == PhoneState::AppActive).then_some(active_app_id.as_deref()).flatten();
             if active != Some(app_id.as_str()) || live_apps.contains_key(app_id) {
-                reconnect = None;
-            } else if Instant::now() >= *deadline {
+                disconnected_app = None;
+            } else if !spawned.contains_key(app_id) {
                 record_app_departure(&shared.config_path, app_id, "control_disconnected");
                 active_app_id = None;
                 frame_coord.set_active_app(None);
@@ -1254,7 +1345,7 @@ pub fn run_phone_loop(
                     },
                     1800,
                 );
-                reconnect = None;
+                disconnected_app = None;
             }
         }
 
@@ -1309,24 +1400,10 @@ pub fn run_phone_loop(
                         state = PhoneState::Native;
                     }
                 }
-                NativeVisibility::Closed if state != PhoneState::Closed => {
-                    if let Some(id) = &active_app_id {
-                        let cause = match status_sample.map(|st| st.rt_hit_seq) {
-                            None => "status_unavailable",
-                            Some(0) => "phone_hidden",
-                            Some(_) => "render_stalled",
-                        };
-                        record_app_departure(&shared.config_path, id, cause);
-                    }
-                    handle_phone_closed(
-                        &mut state,
-                        &mut active_app_id,
-                        &frame_coord,
-                        &live_apps,
-                        &resolved_cache,
-                        &shared.music,
-                        &mut poller,
-                    );
+                NativeVisibility::Closed if matches!(state, PhoneState::PhoneHome | PhoneState::Native) => {
+                    state = PhoneState::Closed;
+                    poller.reset_hold();
+                    frame_coord.publish_idle(FLAG_HUB_READY);
                 }
                 _ => {}
             }
@@ -1338,6 +1415,24 @@ pub fn run_phone_loop(
             }
         }
 
+        // The game drops its phone context during pause, cutscenes and stow.
+        // Keep the same app, frame generation and last image until an explicit exit.
+        if !opts.always_open {
+            if let Some(event) = app_visibility_event(&mut app_suspended, state, &visibility) {
+                poller.reset_hold();
+                if let Some(id) = active_app_id.as_deref() {
+                    if app_suspended && !app_has_background_audio(id, &live_apps, &resolved_cache) {
+                        shared.music.release_audio_focus(id);
+                    }
+                    if let Some(app) = live_apps.get_mut(id) {
+                        if app_suspended { app.release_keys(); }
+                        let _ = app.tx.send(PhoneToAppMessage::Lifecycle { state: event });
+                    }
+                    tracing::info!("app visibility: {id}, suspended={app_suspended}");
+                }
+            }
+        }
+
         // 4. Poll hardware input (XInput + PC KBM/Mouse + LPST wheel)
         let input_mode = match state {
             PhoneState::Closed => InputMode::Closed,
@@ -1346,16 +1441,29 @@ pub fn run_phone_loop(
             PhoneState::AppActive => InputMode::AppActive,
         };
         // Sample held keys even while hidden so restoring the phone cannot replay a press.
-        let can_interact = opts.preview_focus.as_ref().map_or_else(
+        let game_app = state == PhoneState::AppActive && !opts.always_open;
+        let foreground = !game_app || poller.game_in_foreground();
+        let can_interact = !app_suspended && foreground && opts.preview_focus.as_ref().map_or_else(
             || opts.always_open || visibility.accepts_input(input_mode, frame_coord.input_acknowledged()),
             |focus| focus.load(std::sync::atomic::Ordering::Acquire),
         );
-        let actions = poller.poll(input_mode, now, lpst_wheel_up, lpst_wheel_down, lpst_input_kind);
-        if state==PhoneState::PhoneHome && matches!(view, HomeView::Desktop | HomeView::Settings) && !opts.always_open && inbox.due() {
-            let initial = inbox.rows.is_empty() && home_focus == 0;
-            let old=build_home_tiles(&resolved_cache, active_locale, &inbox.rows, in_game);
-            if inbox.update(opts.watch_pid) {
+        let mut actions = poller.poll(input_mode, now, lpst_wheel_up, lpst_wheel_down, lpst_input_kind);
+        if game_app {
+            poller.gate_app_gestures(&mut actions, foreground && visibility == NativeVisibility::Open);
+        }
+        if in_game && !shared.test_app && state == PhoneState::PhoneHome
+            && matches!(view, HomeView::Desktop | HomeView::Settings) && inbox.due()
+        {
+            let previous = inbox.rows.clone();
+            if inbox.update(opts.watch_pid)
+                && previous.iter().map(|&r| r as u32).ne(inbox.rows.iter().map(|&r| r as u32))
+            {
+                if let Err(err) = whatup::save_catalog(&catalog_path, &inbox.rows) {
+                    tracing::warn!("could not save native app layout: {err}");
+                }
                 settings_ui.update_native_settings(&inbox.rows);
+                let initial = previous.is_empty() && home_focus == 0;
+                let old = build_home_tiles(&resolved_cache, active_locale, &previous, in_game);
                 let new=build_home_tiles(&resolved_cache, active_locale, &inbox.rows, in_game);
                 // The first catalog arrives after the local-only layout. Do not
                 // follow its first placeholder onto a later page.
@@ -1374,8 +1482,9 @@ pub fn run_phone_loop(
                     "暂时无法打开原生应用，请稍后重试", "Native app unavailable. Try again shortly.").into(), 1800);
                 false
             });
-        let actions = if shared.test_app && !can_interact {
-            // Background previews must not act on the global R3 hold either.
+        let actions = if app_suspended || (shared.test_app && !can_interact) {
+            // Keep the sampled mask, but cancel holds and repeats. A button
+            // pressed in the pause menu cannot start an app gesture on resume.
             poller.reset_hold();
             Vec::new()
         } else if inbox_busy {
@@ -1388,6 +1497,9 @@ pub fn run_phone_loop(
             if !can_interact || active_app_id.as_ref() != Some(id) || state != PhoneState::AppActive {
                 app.release_keys();
             }
+        }
+        if !can_interact || state != PhoneState::PhoneHome || view != HomeView::Settings {
+            settings_ui.confirm_restart = false;
         }
         for action in actions {
             match action {
@@ -1435,6 +1547,15 @@ pub fn run_phone_loop(
                 InputAction::Key { key, phase, from_wheel } => match state {
                     PhoneState::AppActive => {
                         if let Some(ref app_id) = active_app_id {
+                            if !frame_coord.active_app_has_frame() {
+                                if key == LogicalKey::Back && phase == KeyPhase::Press {
+                                    exit_active_app_to_home(
+                                        &mut state, &mut view, &mut active_app_id, &frame_coord,
+                                        &live_apps, &resolved_cache, &shared.music, &mut poller,
+                                    );
+                                }
+                                continue;
+                            }
                             let wants_release = app_wants_key_release(app_id, &live_apps, &resolved_cache);
                             if let Some(a) = live_apps.get_mut(app_id) {
                                 if wants_release && !from_wheel && phase == KeyPhase::Press {
@@ -1458,14 +1579,19 @@ pub fn run_phone_loop(
                         match view {
                             HomeView::Desktop => {
                                 home_focus = home_focus.min(tiles.len() - 1);
-                                if from_wheel && !tiles.is_empty() {
-                                    if key == LogicalKey::Up {
-                                        home_focus = if home_focus == 0 { tiles.len() - 1 } else { home_focus - 1 };
-                                        continue;
-                                    } else if key == LogicalKey::Down {
-                                        home_focus = (home_focus + 1) % tiles.len();
-                                        continue;
+                                let old_page = tiles[home_focus].cell.page;
+                                if from_wheel && matches!(key, LogicalKey::Up | LogicalKey::Down) {
+                                    let forward = key == LogicalKey::Down;
+                                    let next = (home_focus + if forward { 1 } else { tiles.len() - 1 }) % tiles.len();
+                                    if tiles[next].cell.page == old_page {
+                                        home_focus = next;
+                                    } else {
+                                        home_focus = turn_home_page(&tiles, home_focus, forward, &mut home_column);
+                                        if tiles[home_focus].cell.page != old_page {
+                                            page_travel += if forward { 1 } else { -1 };
+                                        }
                                     }
+                                    continue;
                                 }
                                 if let Some(id) = tiles.get(home_focus).filter(|_|key == LogicalKey::Confirm).and_then(|t|whatup::target(&t.id)) {
                                     if phase == KeyPhase::Press && !opts.always_open {
@@ -1490,6 +1616,13 @@ pub fn run_phone_loop(
                                     &shared.music,
                                     &mut poller,
                                 );
+                                if tiles[home_focus].cell.page != old_page {
+                                    page_travel += match key {
+                                        LogicalKey::Left | LogicalKey::Lb => -1,
+                                        LogicalKey::Right | LogicalKey::Rb => 1,
+                                        _ => 0,
+                                    };
+                                }
                                 if let Some(lid) = launched_id {
                                     if unread_badges.remove(&lid).is_some() {
                                         resolved_cache = refresh_resolved_and_sync(
@@ -1519,6 +1652,21 @@ pub fn run_phone_loop(
                                 }
                             }
                             HomeView::Settings => {
+                                match settings_ui.restart_input(key, phase) {
+                                    RestartAction::Pass => {}
+                                    RestartAction::Handled => continue,
+                                    RestartAction::Restart => {
+                                        match crate::restart_phone(shared.snapshot_status().server_port) {
+                                            Ok(()) => break 'main_loop,
+                                            Err(err) => {
+                                                tracing::warn!("Vice Phone restart failed: {err}");
+                                                show_toast(&mut toast, tr(active_locale,
+                                                    "重启失败，请稍后重试", "Restart failed. Try again later.").into(), 2200);
+                                            }
+                                        }
+                                        continue;
+                                    }
+                                }
                                 if settings_ui.on_native_settings() && key == LogicalKey::Confirm {
                                     if phase == KeyPhase::Press && !opts.always_open {
                                         // Stay on this row while waiting for release and native takeover.
@@ -1567,6 +1715,8 @@ pub fn run_phone_loop(
         };
         let toast_text = toast.as_ref().map(|(t, _)| t.clone());
         let hold_uses_r3 = poller.hold_exit_uses_r3();
+        let entering_home = state == PhoneState::PhoneHome && previous_render_state != Some(state);
+        previous_render_state = Some(state);
         let old_back_flags = desktop_back.flags;
         let back_flags = desktop_back.update(
             state == PhoneState::PhoneHome && view == HomeView::Desktop && can_interact,
@@ -1586,7 +1736,7 @@ pub fn run_phone_loop(
             }
             PhoneState::PhoneHome => {
                 os_webview.set_capture_active(true);
-                if now.saturating_duration_since(last_ui_push) >= Duration::from_millis(50) {
+                if entering_home || now.saturating_duration_since(last_ui_push) >= Duration::from_millis(50) {
                     let mut tiles = build_home_tiles(&resolved_cache, active_locale, &inbox.rows, in_game);
                     if !tiles.is_empty() && home_focus >= tiles.len() {
                         home_focus = tiles.len() - 1;
@@ -1634,8 +1784,10 @@ pub fn run_phone_loop(
                         "active_profile": active_prof,
                         "tiles": tiles,
                         "reminder_count": inbox.reminder_count,
+                        "weather": inbox.weather,
                         "focus": home_focus,
                         "page": page,
+                        "page_travel": page_travel,
                         "total_pages": pages,
                         "music": shared.music.snapshot(),
                         "music_tab": match music_tab {
@@ -1652,14 +1804,17 @@ pub fn run_phone_loop(
                         "input_mode": poller.input_mode().as_str(),
                     })
                     .to_string();
-                    if ui_payload != last_ui_json {
+                    if !os_webview.painted() || ui_payload != last_ui_json {
                         os_webview.push_state_json(ui_payload.clone());
                         last_ui_json = ui_payload;
                     }
                     last_ui_push = now;
                 }
 
-                if os_webview.copy_latest_frame(&mut frame_buf, &mut last_os_frame_seq) {
+                let surface = if view == HomeView::Desktop { OsSurface::Desktop } else { OsSurface::Panel };
+                if os_webview.copy_latest_frame(&mut frame_buf, &mut last_os_frame_seq)
+                    && surface.accept(&mut frame_buf)
+                {
                     last_capture_was_desktop = view == HomeView::Desktop;
                     let desktop = if last_capture_was_desktop { FLAG_OS_DESKTOP } else { 0 };
                     frame_coord.publish_os_bgra(&frame_buf, FLAG_HUB_READY | FLAG_HIJACK_INPUT | back_flags | desktop);
@@ -1690,13 +1845,15 @@ pub fn run_phone_loop(
                                 "input_mode": poller.input_mode().as_str(),
                             })
                             .to_string();
-                            if ov_payload != last_ui_json {
+                            if !os_webview.painted() || ov_payload != last_ui_json {
                                 os_webview.push_state_json(ov_payload.clone());
                                 last_ui_json = ov_payload;
                             }
                             last_ui_push = now;
                         }
-                        if os_webview.copy_latest_frame(&mut overlay_frame_buf, &mut last_os_frame_seq) {
+                        if os_webview.copy_latest_frame(&mut overlay_frame_buf, &mut last_os_frame_seq)
+                            && OsSurface::Overlay.accept(&mut overlay_frame_buf)
+                        {
                             frame_coord.set_overlay_frame(Some(&overlay_frame_buf));
                             last_heartbeat = now;
                         }
@@ -1721,9 +1878,9 @@ pub fn run_phone_loop(
                             .map(|e| !e.icon_path.trim().is_empty() && Path::new(&e.icon_path).is_file())
                             .unwrap_or(false);
                         let status_line = if live_apps.contains_key(app_id) {
-                            tr(active_locale, "应用已连接，等待画面...", "Connected, waiting for video...")
+                            tr(active_locale, "正在加载，按返回取消", "Loading… Press Back to cancel")
                         } else {
-                            tr(active_locale, "正在启动应用...", "Launching app...")
+                            tr(active_locale, "正在启动，按返回取消", "Starting… Press Back to cancel")
                         };
                         let ld_payload = serde_json::json!({
                             "screen": "loading",
@@ -1742,14 +1899,16 @@ pub fn run_phone_loop(
                             "input_mode": poller.input_mode().as_str(),
                         })
                         .to_string();
-                        if ld_payload != last_ui_json {
+                        if !os_webview.painted() || ld_payload != last_ui_json {
                             os_webview.push_state_json(ld_payload.clone());
                             last_ui_json = ld_payload;
                         }
                         last_ui_push = now;
                     }
-                    if os_webview.copy_latest_frame(&mut frame_buf, &mut last_os_frame_seq) {
-                        frame_coord.publish_os_bgra(&frame_buf, FLAG_HUB_READY | FLAG_HIJACK_INPUT);
+                    if os_webview.copy_latest_frame(&mut frame_buf, &mut last_os_frame_seq)
+                        && OsSurface::Loading.accept(&mut frame_buf)
+                    {
+                        frame_coord.publish_loading_bgra(&frame_buf, FLAG_HUB_READY | FLAG_HIJACK_INPUT);
                         last_heartbeat = now;
                     } else if old_back_flags != 0 || now.saturating_duration_since(last_heartbeat) >= Duration::from_millis(50) {
                         frame_coord.refresh_os_heartbeat(0);
@@ -1768,7 +1927,7 @@ pub fn run_phone_loop(
                 last_hud_sync = now;
                 let cfg_snap = shared.snapshot_config();
                 let music_snap = shared.music.snapshot();
-                let phone_open = matches!(state, PhoneState::PhoneHome | PhoneState::AppActive);
+                let phone_open = !app_suspended && matches!(state, PhoneState::PhoneHome | PhoneState::AppActive);
                 let live_preview = state == PhoneState::PhoneHome
                     && view == HomeView::Settings
                     && settings_ui.tab == SettingsTab::Overlay
@@ -1824,7 +1983,7 @@ pub fn run_phone_loop(
                 let active_profile = cfg.effective_active_profile();
                 let profile_sets = list_profile_sets(&cfg.resolve_profiles_dir(&shared.config_path), &active_profile);
                 let mut st = shared.status.lock().unwrap_or_else(|e| e.into_inner());
-                st.state = state;
+                st.state = if app_suspended { PhoneState::Closed } else { state };
                 st.view = view;
                 st.active_app_id = active_app_id.clone();
                 st.active_profile = active_profile;
@@ -1842,6 +2001,11 @@ pub fn run_phone_loop(
         std::thread::sleep(period.saturating_sub(now.elapsed()));
     }
 
+    for app in live_apps.values() {
+        let _ = app.tx.send(PhoneToAppMessage::Lifecycle {
+            state: LifecycleState::Terminate,
+        });
+    }
     if let Some(ref mut hw) = hud_writer {
         hw.hide(now_unix_ms());
     }
@@ -1920,31 +2084,26 @@ fn app_wants_key_release(app_id: &str, live: &HashMap<String, LiveApp>, resolved
             .is_some_and(|a| a.capabilities.wants_key_release())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn handle_phone_closed(
-    state: &mut PhoneState,
-    active_app_id: &mut Option<String>,
-    frame_coord: &FramePipeCoordinator,
-    live_apps: &HashMap<String, LiveApp>,
-    resolved: &[ResolvedApp],
-    music: &MusicEngine,
-    poller: &mut InputPoller,
-) {
-    if let Some(app_id) = active_app_id.take() {
-        if !app_has_background_audio(&app_id, live_apps, resolved) {
-            music.release_audio_focus(&app_id);
-        }
-        if let Some(a) = live_apps.get(&app_id) {
-            let _ = a.tx.send(PhoneToAppMessage::Lifecycle {
-                state: LifecycleState::Suspend,
-            });
-        }
+fn app_visibility_event(
+    suspended: &mut bool,
+    state: PhoneState,
+    visibility: &NativeVisibility,
+) -> Option<LifecycleState> {
+    if state != PhoneState::AppActive {
+        *suspended = false;
+        return None;
     }
-    *state = PhoneState::Closed;
-    frame_coord.set_active_app(None);
-    poller.set_disable_hold_exit(false);
-    poller.reset_hold();
-    frame_coord.publish_idle(FLAG_HUB_READY);
+    match (visibility, *suspended) {
+        (NativeVisibility::Closed, false) => {
+            *suspended = true;
+            Some(LifecycleState::Suspend)
+        }
+        (NativeVisibility::Open, true) => {
+            *suspended = false;
+            Some(LifecycleState::Focus)
+        }
+        _ => None,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2016,7 +2175,7 @@ fn launch_app(
 ) {
     *active_app_id = Some(entry.id.clone());
     *state = PhoneState::AppActive;
-    frame_coord.set_active_app(Some(entry.id.clone()));
+    frame_coord.set_active_app(live_apps.get(&entry.id).filter(|app| app.ready).map(|_| entry.id.clone()));
     poller.set_disable_hold_exit(entry.capabilities.disable_hold_exit);
     poller.reset_hold();
 
@@ -2573,6 +2732,7 @@ fn build_settings_dto(
     serde_json::json!({
         "tab": ui.tab.as_str(),
         "native_settings": ui.native_settings,
+        "confirm_restart": ui.confirm_restart,
         "focus": ui.focus,
         "overlay": cfg.overlay,
         "theme": cfg.effective_theme(),
@@ -3116,12 +3276,25 @@ fn layout_home(tiles: Vec<OsTileDto>, locale: &str) -> Vec<OsTileDto> {
     out
 }
 
+fn turn_home_page(tiles: &[OsTileDto], focus: usize, forward: bool, column: &mut usize) -> usize {
+    let pages = tiles.last().unwrap().cell.page + 1;
+    let mut page = tiles[focus].cell.page;
+    for _ in 1..pages {
+        page = (page + if forward { 1 } else { pages - 1 }) % pages;
+        // Layout order is reading order. All widgets occupy two or four columns.
+        if let Some(i) = tiles.iter().position(|t| t.cell.page == page && t.cell.span == 1) {
+            *column = tiles[i].cell.col;
+            return i;
+        }
+    }
+    focus
+}
+
 fn step_home_focus(tiles: &[OsTileDto], focus: usize, key: LogicalKey, column: &mut usize) -> usize {
     use LogicalKey::*;
     let c = tiles[focus].cell;
     *column = (*column).clamp(c.col, c.col + c.span - 1);
-    let pages = tiles.last().unwrap().cell.page + 1;
-    let mut page = c.page;
+    let page = c.page;
     let mut row = c.row;
     let mut col = *column;
     match key {
@@ -3140,14 +3313,16 @@ fn step_home_focus(tiles: &[OsTileDto], focus: usize, key: LogicalKey, column: &
                 *column = if right { dest.col } else { dest.col + dest.span - 1 };
                 return i;
             }
-            page = (page + if right { 1 } else { pages - 1 }) % pages;
+            if tiles.last().unwrap().cell.page != 0 {
+                return turn_home_page(tiles, focus, right, column);
+            }
+            // A single page wraps within the current row.
             col = if right { 0 } else { HOME_GRID_COLS - 1 };
         }
-        Lb | Rb => page = (page + if key == Rb { 1 } else { pages - 1 }) % pages,
+        Lb | Rb => return turn_home_page(tiles, focus, key == Rb, column),
         _ => return focus,
     }
-    // Keep the column when crossing a full-width widget. Clamp empty rows
-    // on a short last page to the nearest app rather than the music player.
+    // Preserve the preferred column for vertical moves through wide widgets.
     let (idx, dest) = tiles.iter().enumerate().filter(|(_, t)| t.cell.page == page)
         .min_by_key(|(_, t)| {
             let d = t.cell;
@@ -3247,7 +3422,7 @@ mod tests {
     fn interrupted_app_input_releases_each_held_key_once() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let mut app = LiveApp {
-            conn_id: 1, tx, meta: EphemeralAppMeta::default(),
+            ready: false, conn_id: 1, tx, meta: EphemeralAppMeta::default(),
             held_keys: [LogicalKey::Confirm].into_iter().collect(),
         };
         app.release_keys();
@@ -3333,6 +3508,35 @@ mod tests {
     }
 
     #[test]
+    fn paused_app_keeps_its_session_across_status_loss_and_resumes_once() {
+        use NativeVisibility::*;
+        let start = Instant::now();
+        for gap in [None, Some((0, 0)), Some((0, 100)), Some((1, 100))] {
+            let mut phone = NativePhone::default();
+            let mut suspended = false;
+            let mut tick = |sample, ms| {
+                let visibility = phone.observe_status(sample, start + Duration::from_millis(ms), true);
+                app_visibility_event(&mut suspended, PhoneState::AppActive, &visibility)
+            };
+            assert!(tick(Some((1, 100)), 0).is_none());
+            let first = tick(gap, 20);
+            let later = tick(gap, 5000);
+            assert!(matches!((first, later), (Some(LifecycleState::Suspend), None) | (None, Some(LifecycleState::Suspend))));
+            assert!(tick(gap, 600_000).is_none());
+            assert!(matches!(tick(Some((2, 101)), 600_001), Some(LifecycleState::Focus)));
+            assert!(tick(Some((3, 102)), 600_002).is_none());
+        }
+        let mut suspended = true;
+        assert!(app_visibility_event(&mut suspended, PhoneState::AppActive, &Missing).is_none());
+        assert!(suspended);
+        for state in [PhoneState::PhoneHome, PhoneState::Native, PhoneState::Closed] {
+            suspended = true;
+            assert!(app_visibility_event(&mut suspended, state, &Open).is_none());
+            assert!(!suspended);
+        }
+    }
+
+    #[test]
     fn active_app_survives_render_gaps_until_suspend_timeout() {
         use NativeVisibility::*;
         for gap in [None, Some(0), Some(1)] {
@@ -3370,6 +3574,27 @@ mod tests {
     }
 
     #[test]
+    fn restart_requires_two_distinct_presses_and_allows_cancel() {
+        use KeyPhase::{Press, Repeat};
+        use LogicalKey::{Back, Confirm, Down};
+        use RestartAction::{Handled, Pass, Restart};
+        let mut ui = SettingsUiState { focus: RESTART_ROW, ..Default::default() };
+        assert_eq!(ui.restart_input(Confirm, Press), Pass);
+        ui.tab = SettingsTab::System;
+        assert_eq!(ui.restart_input(Confirm, Repeat), Handled);
+        assert!(!ui.confirm_restart);
+        assert_eq!(ui.restart_input(Confirm, Press), Handled);
+        assert_eq!(ui.restart_input(Confirm, Repeat), Handled);
+        assert_eq!(ui.restart_input(Down, Press), Handled);
+        assert!(ui.confirm_restart);
+        assert_eq!(ui.restart_input(Back, Press), Handled);
+        assert!(!ui.confirm_restart);
+        assert_eq!(ui.restart_input(Confirm, Press), Handled);
+        assert_eq!(ui.restart_input(Confirm, Press), Restart);
+        assert!(!ui.confirm_restart);
+    }
+
+    #[test]
     fn native_settings_only_appear_in_system_and_messages_follow_locale() {
         let rows = [(1u64 << 32) | whatup::SETTINGS_ID as u64, whatup::SMS_ID as u64];
         for (locale, label) in [("zh-CN", "聊么"), ("en-US", "WhatUp")] {
@@ -3379,10 +3604,10 @@ mod tests {
             assert!(!tiles.iter().any(|t| whatup::target(&t.id) == Some(whatup::SETTINGS_ID)));
         }
         let mut ui = SettingsUiState { tab: SettingsTab::System, ..Default::default() };
-        assert_eq!(ui.system_count(), 4);
-        ui.update_native_settings(&rows);
         assert_eq!(ui.system_count(), 5);
-        ui.focus = 4;
+        ui.update_native_settings(&rows);
+        assert_eq!(ui.system_count(), 6);
+        ui.focus = NATIVE_SETTINGS_ROW;
         assert!(ui.on_native_settings());
         ui.update_native_settings(&rows[1..]);
         assert_eq!(ui.focus, 0);
@@ -3406,12 +3631,52 @@ mod tests {
         assert_eq!(step_home_focus(&tiles, 0, Down, &mut col), 4);
         assert_eq!(step_home_focus(&tiles, 16, Down, &mut col), 17);
         assert_eq!(step_home_focus(&tiles, 17, Up, &mut col), 16);
-        assert_eq!(step_home_focus(&tiles, 17, Rb, &mut col), 38);
+        assert_eq!(step_home_focus(&tiles, 17, Rb, &mut col), 18);
         for i in 0..tiles.len() {
             for key in [Up, Down, Left, Right, Lb, Rb] {
                 assert!(step_home_focus(&tiles, i, key, &mut col) < tiles.len());
             }
         }
+    }
+
+    #[test]
+    fn os_surface_rejects_in_flight_frames_on_app_return() {
+        use OsSurface::*;
+        let mut pixels = vec![0u8; DEFAULT_WIDTH as usize * 4 * 16];
+        assert!(!Desktop.accept(&mut pixels));
+        for (painted, bgra) in [
+            (Overlay, [255, 0, 255, 255]),
+            (Loading, [0, 0, 255, 255]),
+            (Panel, [0, 255, 0, 255]),
+            (Desktop, [255, 0, 0, 255]),
+        ] {
+            for expected in [Desktop, Panel, Loading, Overlay] {
+                for row in pixels.chunks_exact_mut(DEFAULT_WIDTH as usize * 4).take(3) {
+                    for px in row[..12].chunks_exact_mut(4) { px.copy_from_slice(&bgra); }
+                }
+                assert_eq!(expected.accept(&mut pixels), painted == expected);
+                if painted == expected && painted != Overlay { assert_eq!(&pixels[..4], &[0; 4]); }
+            }
+        }
+    }
+
+    #[test]
+    fn page_turns_focus_first_icon_in_both_directions() {
+        use LogicalKey::*;
+        let mut apps = vec![whatup::tile(1, "en-US"); 20];
+        apps[0].cell.span = 4; // reminders
+        apps[17].cell.span = 2; // second page starts with a widget
+        let tiles = layout_home(apps, "en-US");
+        let mut col = 3;
+        for key in [Left, Right, Lb, Rb] {
+            assert_eq!(step_home_focus(&tiles, 17, key, &mut col), 19);
+            assert_eq!(col, 2);
+            assert_eq!(step_home_focus(&tiles, 21, key, &mut col), 1);
+            assert_eq!(col, 0);
+        }
+        assert_eq!(step_home_focus(&tiles, 4, Right, &mut col), 19);
+        assert_eq!(step_home_focus(&tiles, 18, Left, &mut col), 1);
+        assert_eq!(step_home_focus(&tiles, 19, Left, &mut col), 18);
     }
 
     #[test]

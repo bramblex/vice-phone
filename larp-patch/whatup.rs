@@ -365,6 +365,39 @@ fn reminder_count(h: usize) -> Option<u32> {
         && read::<usize>(h + 0x30)? == list).then_some(count)
 }
 
+// Retail 1.0.2.1 only (install checks the title hash). The resolved timecycle
+// buffer at +0xab48d40 stores climate_temperature at float index 0x470 in
+// Celsius, before the phone converts it to the user's display units.
+fn weather() -> Option<(u32, i8)> {
+    let base = BASE.load(Acquire);
+    if base == 0 { return None; }
+    let m = larp_game::hooks::hooks(super::phone_context::BUILD)?.weather_rain.as_ref()?.manager;
+    if read::<u32>(base + m.type_count)? != 168 { return None; }
+    let table = read::<usize>(base + m.types)?;
+    let [from, to, weight] = read::<[u32; 3]>(base + m.prev)?;
+    let index = dominant_weather(from, to, f32::from_bits(weight))?;
+    // Same type -> info -> icon lookup as the title's weather UI.
+    let info = read::<usize>(table.checked_add(index * 0x38 + 0x30)?)?;
+    let icon = read::<u32>(info.checked_add(0x20)?)?;
+    let c = f32::from_bits(read::<u32>(base + 0xab48d40 + 0x470 * 4)?);
+    (icon != 0 && (-80.0..=65.0).contains(&c) && read::<usize>(base + m.types)? == table)
+        .then_some((icon, c.round() as i8))
+}
+
+fn dominant_weather(from: u32, to: u32, weight: f32) -> Option<usize> {
+    if !(0.0..=1.0).contains(&weight) { return None; }
+    let index = if weight >= 0.5 { to } else { from };
+    (index < 168).then_some(index as usize)
+}
+
+#[test]
+fn whatup_weather_transition() {
+    assert_eq!(dominant_weather(66, 68, 0.1), Some(66));
+    assert_eq!(dominant_weather(66, 68, 0.9), Some(68));
+    assert_eq!(dominant_weather(66, 168, 1.0), None);
+    assert_eq!(dominant_weather(66, 68, f32::NAN), None);
+}
+
 static REFRESH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn publish_grid(l: &Link) {
     if !larp_core::phone_context_active() {
@@ -381,6 +414,7 @@ fn publish_grid(l: &Link) {
     }
     let current = home();
     l.publish_reminder_count(current.and_then(reminder_count), time);
+    l.publish_weather(current.and_then(|_| weather()), time);
     if let Some(rows) = current.and_then(snapshot) {
         let ids: Vec<_> = rows
             .iter()

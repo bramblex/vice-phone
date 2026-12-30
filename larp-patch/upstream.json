@@ -11,16 +11,26 @@
         "crates/larp-gpu/src/lib.rs",
         "crates/larp-gpu/src/barriers.rs",
         "crates/larp-gpu/src/host.rs",
+        "crates/larp-gpu/src/texture.rs",
         "crates/larp-gpu/src/queue.rs",
         "crates/larp-gpu/src/dlssfg.rs",
         "crates/larp-gpu/src/overlay.rs",
         "crates/larp-hle/src/modules/gameinput.rs",
+        "crates/larp-hle/src/modules/lifecycle.rs",
         "crates/larp-hle/src/modules/gameinput/actions.rs",
         "crates/larp-hle/src/modules/gameinput/mouse.rs",
         "crates/larp-hle/src/weather.rs",
         "apps/larp/src/run.rs"
     ],
     "added_files": [
+        {
+            "src": "phone_lock.rs",
+            "dst": "crates/larp-gpu/src/phone_lock.rs"
+        },
+        {
+            "src": "phone_capture.rs",
+            "dst": "crates/larp-gpu/src/phone_capture.rs"
+        },
         {
             "src": "phone_home.rs",
             "dst": "crates/larp-gpu/src/phone_home.rs"

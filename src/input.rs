@@ -163,6 +163,15 @@ impl InputPoller {
         )).collect()
     }
 
+    // Poll before calling this so the physical edges from the pause menu
+    // stay consumed, even when the same button is held through resume.
+    pub fn gate_app_gestures(&mut self, actions: &mut Vec<InputAction>, visible: bool) {
+        if !visible {
+            self.reset_hold();
+            actions.retain(|a| !matches!(a, InputAction::ForceExitApp | InputAction::ExitToNative));
+        }
+    }
+
     pub fn reset_hold(&mut self) {
         self.home_exit_pressed = false;
         self.hold_down_since = None;
@@ -447,7 +456,7 @@ impl InputPoller {
 
         // 2. Keyboard & Mouse (PC native-phone aligned; only when GTA6/larp is foreground or always-open)
         let mut kbm_mask = 0u32;
-        if self.should_read_keyboard() {
+        if self.game_in_foreground() {
             let mod_held = key_down(VK_MENU as i32) || key_down(VK_CONTROL as i32);
             if !mod_held {
                 if key_down(VK_UP as i32) { kbm_mask |= BIT_UP; }
@@ -476,7 +485,7 @@ impl InputPoller {
         (pad_mask, pad_analog, kbm_mask)
     }
 
-    fn should_read_keyboard(&self) -> bool {
+    pub fn game_in_foreground(&self) -> bool {
         if self.always_allow_keyboard {
             return true;
         }
@@ -552,6 +561,26 @@ mod tests {
         let held = p.process_mask(InputMode::AppActive, BIT_R3, t + HOLD_BACK_THRESHOLD);
         assert_eq!(p.route_actions(held, false), [InputAction::ForceExitApp]);
         assert!(p.process_mask(InputMode::HubHome, 0, t + HOLD_BACK_THRESHOLD).is_empty());
+    }
+
+    #[test]
+    fn pause_cancels_a_partial_hold_and_consumes_hidden_r3_edges() {
+        let mut p = InputPoller::new(true, None);
+        let t = Instant::now();
+        let mut tick = |mask, ms, visible| {
+            let mut actions = p.process_mask(InputMode::AppActive, mask, t + Duration::from_millis(ms));
+            p.gate_app_gestures(&mut actions, visible);
+            actions
+        };
+        for (mask, ms, visible) in [
+            (BIT_R3, 0, true), (BIT_R3, 550, false), (0, 700, false),
+            (BIT_R3, 800, false), (BIT_R3, 5000, true), (0, 5100, true),
+            (BIT_R3, 5200, true), (BIT_R3, 5350, false), (0, 6000, true),
+            (BIT_R3, 6100, true),
+        ] {
+            assert!(tick(mask, ms, visible).is_empty());
+        }
+        assert_eq!(tick(BIT_R3, 6650, true), [InputAction::ForceExitApp]);
     }
 
     #[test]

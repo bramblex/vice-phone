@@ -1170,7 +1170,8 @@ function escapeHtml(s) {
 
 refreshAll().catch(() => {}).finally(() => {
   if (window.ipc && typeof window.ipc.postMessage === 'function') {
-    window.ipc.postMessage('{"type":"ready_to_show"}');
+    requestAnimationFrame(() => requestAnimationFrame(() =>
+      window.ipc.postMessage('{"type":"ready_to_show"}')));
   }
 });
 setInterval(() => { if (!isDragging) refreshAll(); }, 5000);

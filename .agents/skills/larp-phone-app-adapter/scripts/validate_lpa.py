@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 MAX_LPA_BYTES = 256 * 1024 * 1024  # 256 MiB
-CURRENT_PHONE_PROTOCOL = 1
+CURRENT_PHONE_PROTOCOL = 2
 SLUG_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 RESERVED_IDS = {".", "..", "music", "settings", "os", "manager"}
 HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -98,9 +98,9 @@ def validate_manifest(
     if schema_ver != 1:
         rep.error(f"schema_version must be 1 (got {schema_ver!r})")
 
-    min_proto = mf.get("min_phone_protocol", mf.get("min_hub_protocol", 1))
-    if not isinstance(min_proto, int) or min_proto < 1 or min_proto > CURRENT_PHONE_PROTOCOL:
-        rep.error(f"min_phone_protocol must be in 1..={CURRENT_PHONE_PROTOCOL} (got {min_proto!r})")
+    min_proto = mf.get("min_phone_protocol")
+    if not isinstance(min_proto, int) or min_proto != CURRENT_PHONE_PROTOCOL:
+        rep.error(f"min_phone_protocol must be {CURRENT_PHONE_PROTOCOL} (got {min_proto!r})")
 
     app_id = str(mf.get("id", "")).strip()
     if not app_id:

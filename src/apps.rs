@@ -141,6 +141,10 @@ pub fn scan_installed_manifests(apps_dir: &Path) -> Vec<(PathBuf, AppManifest)> 
         };
         match serde_json::from_str::<AppManifest>(&raw) {
             Ok(mut mf) => {
+                if mf.min_phone_protocol != PHONE_PROTOCOL_VERSION {
+                    tracing::warn!("skipping incompatible app {} (protocol {})", mf.id, mf.min_phone_protocol);
+                    continue;
+                }
                 mf.id = mf.id.trim().to_string();
                 if validate_safe_slug(&mf.id, "app id").is_err() {
                     tracing::warn!("skipping invalid app.json id in {:?}", mf_path);
@@ -598,7 +602,7 @@ pub fn install_lpa_bytes(
             manifest.schema_version
         ));
     }
-    if manifest.min_phone_protocol > PHONE_PROTOCOL_VERSION {
+    if manifest.min_phone_protocol != PHONE_PROTOCOL_VERSION {
         return Err(format!(
             "应用要求 Vice Phone 协议版本 v{}，当前宿主版本为 v{}",
             manifest.min_phone_protocol, PHONE_PROTOCOL_VERSION
@@ -735,7 +739,7 @@ pub fn fetch_registry(url: &str) -> Result<Vec<RegistryEntry>, String> {
     for (idx, item) in raw_items.into_iter().enumerate() {
         match serde_json::from_value::<RegistryEntry>(item) {
             Ok(entry) => {
-                if entry.min_phone_protocol > PHONE_PROTOCOL_VERSION {
+                if entry.min_phone_protocol != PHONE_PROTOCOL_VERSION {
                     tracing::info!(
                         "skipping registry entry '{}' requiring protocol v{} (host v{})",
                         entry.id,
@@ -911,6 +915,7 @@ mod tests {
 
         let web_mf = serde_json::json!({
             "schema_version": 1,
+            "min_phone_protocol": 2,
             "id": "demo-web",
             "version": "1.0.0",
             "name": "Demo WebApp",
@@ -930,6 +935,7 @@ mod tests {
 
         let web_mf_v2 = serde_json::json!({
             "schema_version": 1,
+            "min_phone_protocol": 2,
             "id": "demo-web",
             "version": "2.0.0",
             "name": "Demo WebApp v2",
@@ -960,11 +966,11 @@ mod tests {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("larp_phone_reject_{nonce}"));
 
-        let bad_default = make_test_lpa(&[("app.json", br#"{"id":"broken","name":"Broken"}"#)]);
+        let bad_default = make_test_lpa(&[("app.json", br#"{"id":"broken","name":"Broken","min_phone_protocol":2}"#)]);
         assert!(install_lpa_bytes(&bad_default, &root.join("apps"), &root.join("profiles"), "default").is_err());
 
         let zip_slip = make_test_lpa(&[
-            ("app.json", br#"{"id":"evil","runtime":"native","name":"Evil"}"#),
+            ("app.json", br#"{"id":"evil","min_phone_protocol":2,"runtime":"native","name":"Evil"}"#),
             ("../escape.txt", b"nope"),
         ]);
         assert!(install_lpa_bytes(&zip_slip, &root.join("apps"), &root.join("profiles"), "default").is_err());

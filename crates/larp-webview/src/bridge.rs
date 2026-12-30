@@ -15,6 +15,8 @@ pub enum WebAppHostEvent {
     EvalScript(String),
     Navigate(String),
     SetStreaming(bool),
+    ReadyAck(u64),
+    Disconnected,
     Reveal,
     Terminate,
 }
@@ -121,7 +123,7 @@ pub fn spawn_ctrl_bridge(
                 }
 
                 client.close();
-                let _ = proxy.send_event(WebAppHostEvent::SetStreaming(false));
+                let _ = proxy.send_event(WebAppHostEvent::Disconnected);
                 std::thread::sleep(Duration::from_millis(600));
             }
         })
@@ -145,6 +147,11 @@ fn handle_incoming(
     proxy: &EventLoopProxy<WebAppHostEvent>,
 ) {
     match val.get("type").and_then(|v| v.as_str()) {
+        Some("ready_ack") => {
+            if let Some(epoch) = val.get("epoch").and_then(Value::as_u64) {
+                let _ = proxy.send_event(WebAppHostEvent::ReadyAck(epoch));
+            }
+        }
         Some("welcome") => {
             let host_version = val
                 .get("host_version")

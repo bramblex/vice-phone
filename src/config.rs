@@ -221,7 +221,7 @@ pub fn normalize_theme(raw: &str) -> String {
 }
 
 pub fn default_registry_url() -> String {
-    "https://raw.githubusercontent.com/bramblex/vice-phone-apps/25b0a3a1f764acc062bdf37f9e4f50ecd2172c68/registry.json".to_string()
+    "https://raw.githubusercontent.com/bramblex/vice-phone-apps/50dd8efc3dafe841c686f1790556cc3c70efedee/registry.json".to_string()
 }
 
 /// Unified runtime descriptor merging `apps/<id>/app.json` (or ephemeral `LarpPhoneCtrl` attach) + user profile.
