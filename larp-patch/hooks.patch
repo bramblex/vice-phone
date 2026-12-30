@@ -1,8 +1,8 @@
 diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
-index af58d219e..dc13eec04 100644
+index 8afa5f7ce..4af44b0eb 100644
 --- a/apps/larp/src/run.rs
 +++ b/apps/larp/src/run.rs
-@@ -164,9 +164,14 @@ pub fn run(
+@@ -175,9 +175,14 @@ pub fn run(
      // only). Before the direct mode and the prompts, which ask whether it is on.
      // SAFETY: the mapped title image; no title thread runs yet.
      unsafe { larp_hle::nativekbm::install(&hash, image.base(), image.info().size_of_image as usize) };
@@ -18,10 +18,10 @@ index af58d219e..dc13eec04 100644
  
      // Native PlayStation button prompts (Cross / Circle / Square / Triangle / L1-R2 / Touchpad)
 diff --git a/crates/larp-core/src/lib.rs b/crates/larp-core/src/lib.rs
-index 6f3a424c6..7f773ffd1 100644
+index f6cd93b42..7757e5639 100644
 --- a/crates/larp-core/src/lib.rs
 +++ b/crates/larp-core/src/lib.rs
-@@ -39,3 +39,118 @@ pub static NATIVE_OUTPUT: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock:
+@@ -42,3 +42,118 @@ pub static NATIVE_OUTPUT: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock:
  pub const fn taller_than_16_by_9((width, height): (u32, u32)) -> bool {
      width as u64 * 9 < height as u64 * 16
  }
@@ -141,10 +141,10 @@ index 6f3a424c6..7f773ffd1 100644
 +    phone_input() != PhoneInput::Game
 +}
 diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
-index 76812293e..2ff93b292 100644
+index 211d9cd20..69265cb5b 100644
 --- a/crates/larp-gpu/src/barriers.rs
 +++ b/crates/larp-gpu/src/barriers.rs
-@@ -305,7 +305,7 @@ pub(crate) struct Texture {
+@@ -322,7 +322,7 @@ pub(crate) struct Texture {
      pub(crate) sync: [u32; 2],
      pub(crate) access: [u32; 2],
      pub(crate) layout: [u32; 2],
@@ -153,7 +153,7 @@ index 76812293e..2ff93b292 100644
      pub(crate) sub: [u32; 6],
      pub(crate) flags: u32,
  }
-@@ -3208,6 +3208,7 @@ fn emit_lazy(list: &HostList, lazy: &LazyQueue) {
+@@ -3283,6 +3283,7 @@ fn emit_lazy(list: &HostList, lazy: &LazyQueue) {
          #[cfg(feature = "diagnostics")]
          crate::passes::by(stats::SITE_TITLE);
          record_with_buffers(&list.list7, &taken.globals, &taken.buffers, &taken.textures);
@@ -161,7 +161,7 @@ index 76812293e..2ff93b292 100644
          #[cfg(feature = "diagnostics")]
          recorded(list, stats::SITE_TITLE);
          for &g in &taken.globals {
-@@ -4784,13 +4785,15 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+@@ -4860,13 +4861,15 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
                      #[cfg(feature = "diagnostics")]
                      crate::passes::by(stats::SITE_TITLE);
                      zero_textures(list, read);
@@ -178,7 +178,7 @@ index 76812293e..2ff93b292 100644
                          flush_lazy(list);
                      }
                      let batch = lazy.queue.lock().unwrap_or_else(|e| e.into_inner());
-@@ -4834,6 +4837,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+@@ -4910,6 +4913,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
                  } else {
                      zero_textures(list, read);
                  }
@@ -187,12 +187,12 @@ index 76812293e..2ff93b292 100644
                  recorded(list, stats::SITE_TITLE);
              }
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index e8927ce46..6b0d0607a 100644
+index 663cfb7aa..10efbd671 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
-@@ -4219,7 +4219,12 @@ impl Presenting {
+@@ -5617,7 +5617,12 @@ impl Presenting {
              };
-             host.present_swap_chain(&self.swap_chain, reflex)
+             host.present_swap_chain(&self.swap_chain, reflex, matches!(from, PresentFrom::Proxy))
          };
 -        self.last_present_succeeded = crate::host::presented(presented);
 +        // Interpolated pictures neither acquire nor consume the title's phone input.
@@ -205,10 +205,10 @@ index e8927ce46..6b0d0607a 100644
              PRESENTED.fetch_add(1, Relaxed);
              self.last_shown = Some(Instant::now());
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index ba1c713ad..98814d45f 100644
+index 62b3ddc7c..c8f77f8d0 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -23841,7 +23841,10 @@ impl Host {
+@@ -25137,7 +25137,10 @@ impl Host {
                      if let Some(before) = before.take() {
                          before();
                      }
@@ -220,7 +220,7 @@ index ba1c713ad..98814d45f 100644
              }
          });
          #[cfg(feature = "diagnostics")]
-@@ -38481,6 +38484,37 @@ mod title_window_tests {
+@@ -40162,6 +40165,37 @@ mod title_window_tests {
  /// The window the swap chain shows the picture in; 0 before there is one.
  static SHOWN_IN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
  
@@ -258,7 +258,7 @@ index ba1c713ad..98814d45f 100644
  /// The window the swap chain presents into, or null before there is one.
  pub fn presentation_hwnd() -> *mut std::ffi::c_void {
      SHOWN_IN.load(Ordering::Acquire) as *mut _
-@@ -38497,6 +38531,7 @@ pub(crate) fn shown_window() -> Option<HWND> {
+@@ -40178,6 +40212,7 @@ pub(crate) fn shown_window() -> Option<HWND> {
  /// A helper's destruction or a late notification for the previous window
  /// must leave the current presentation window alone.
  pub fn window_destroyed(hwnd: *mut std::ffi::c_void) {
@@ -266,7 +266,7 @@ index ba1c713ad..98814d45f 100644
      clear_if_shown(&SHOWN_IN, HWND(hwnd));
  }
  
-@@ -38640,7 +38675,13 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
+@@ -40321,7 +40356,13 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
  /// once for each result, since a swap chain that shows nothing says why
  /// only there.
  pub(crate) fn presented(result: windows::core::HRESULT) -> bool {
@@ -280,7 +280,7 @@ index ba1c713ad..98814d45f 100644
          crate::overlay::perf::presented();
          return true;
      }
-@@ -40844,7 +40885,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+@@ -42592,7 +42633,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
              WINDOW_EX_STYLE(0),
              CLASS,
              w!("larp"),
@@ -289,7 +289,7 @@ index ba1c713ad..98814d45f 100644
              CW_USEDEFAULT,
              CW_USEDEFAULT,
              rect.right - rect.left,
-@@ -40855,6 +40896,8 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+@@ -42603,6 +42644,8 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
              None,
          )?;
          note_fallback_window(hwnd.0);
@@ -299,10 +299,10 @@ index ba1c713ad..98814d45f 100644
      }
  }
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 071945e18..3a25f7cba 100644
+index 2dd162810..298dea96f 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -52,6 +52,7 @@ mod texheap;
+@@ -53,6 +53,7 @@ mod texheap;
  mod barrier_compiler;
  mod barriers;
  mod direct_stream_ops;
@@ -310,20 +310,20 @@ index 071945e18..3a25f7cba 100644
  mod byteviews;
  /// A hardware/capability report for `larp gpu-report`: adapter, D3D12 tiers,
  /// Agility SDK runtime and upscaler library files.
-@@ -212,7 +213,7 @@ pub use host::{
+@@ -224,7 +225,7 @@ pub use host::{
      is_noted_title_window, is_title_window, log_removal_context, native16_env_override, note_title_window,
      on_allocator_commit, on_alt_enter, on_every_report, on_failure, on_frame_thread, on_presenter_message,
      on_report, on_title_memory, on_wine, presentation_hwnd, probe_device_f16_conversion, probe_device_f32tof16,
--    probe_device_native16, set_borderless, window_destroyed,
-+    probe_device_native16, set_borderless, wait_for_first_present, window_destroyed,
+-    probe_device_native16, set_borderless, set_tearing, window_destroyed,
++    probe_device_native16, set_borderless, set_tearing, wait_for_first_present, window_destroyed,
  };
  pub use output_mode::{set_default_present_cap, set_output_sizes, set_present_size};
  pub use hostmem::title_wc_heap;
 diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
-index e4dfc0fe5..b2701c76c 100644
+index 541eb95c3..9ad06c0ec 100644
 --- a/crates/larp-gpu/src/overlay.rs
 +++ b/crates/larp-gpu/src/overlay.rs
-@@ -161,11 +161,42 @@ enum Place {
+@@ -162,11 +162,42 @@ enum Place {
      Note = 3,
      Hint = 4,
      Pointer = 5,
@@ -367,7 +367,7 @@ index e4dfc0fe5..b2701c76c 100644
  
  /// A place's panel: its active visibility epoch (`0` when hidden) and the
  /// panel with its number (one more at each show, over all places).
-@@ -463,8 +494,20 @@ fn note_panel(name: &str, value: &str, help: Option<&str>) -> Panel {
+@@ -478,8 +509,20 @@ fn note_panel(name: &str, value: &str, help: Option<&str>) -> Panel {
      Panel { columns, rows }.fit(columns)
  }
  
@@ -388,7 +388,7 @@ index e4dfc0fe5..b2701c76c 100644
      SHOWN.load(Ordering::Acquire)
  }
  
-@@ -780,6 +823,452 @@ fn raster_over<const N: usize>(
+@@ -795,6 +838,452 @@ fn raster_over<const N: usize>(
      (width, height, pixels)
  }
  
@@ -841,7 +841,7 @@ index e4dfc0fe5..b2701c76c 100644
  /// How a back buffer's texel is laid out.
  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
  pub(crate) enum Texel {
-@@ -1413,7 +1902,9 @@ mod copy {
+@@ -1428,7 +1917,9 @@ mod copy {
              Some((Picture { width, height, pixels: Vec::new(), rgba: Some(pixels) }, 0))
          };
          let (picture, inset) = match &*job.content {
@@ -852,7 +852,7 @@ index e4dfc0fe5..b2701c76c 100644
                  let strength = if o.mode == Mode::Blend { super::panels::text_opacity() } else { 1.0 };
                  draw_shaded(panel, (o.width, o.height), scale, use_system_font(o.language), strength)?
              }
-@@ -1704,6 +2195,32 @@ mod copy {
+@@ -1719,6 +2210,32 @@ mod copy {
              }
          }
  
@@ -885,7 +885,7 @@ index e4dfc0fe5..b2701c76c 100644
          fn encoded(number: u64, byte: u8) -> Encoded {
              Encoded {
                  number,
-@@ -2886,6 +3403,13 @@ mod copy {
+@@ -2940,6 +3457,13 @@ mod copy {
                  Some((raster(panel, look, system_font), look.px(CORNER_INSET)))
              }
              Place::Pointer => None,
@@ -899,7 +899,7 @@ index e4dfc0fe5..b2701c76c 100644
          }
      }
  
-@@ -3063,6 +3587,7 @@ mod copy {
+@@ -3117,6 +3641,7 @@ mod copy {
              target,
              |content| {
                  let mode = match content {
@@ -907,7 +907,7 @@ index e4dfc0fe5..b2701c76c 100644
                      // Messages and the menu keep their own solid background; the
                      // statistics in the corner and the hints have the one chosen in the menu.
                      Content::Panel(_) if !matches!(place, Place::Corner | Place::Hint) => Mode::Text,
-@@ -3121,6 +3646,10 @@ mod copy {
+@@ -3175,6 +3700,10 @@ mod copy {
              Place::Hint => hint_at((f.Width, f.Height), (width, height), inset, HINT_LIFT.load(Ordering::Relaxed)),
              // Only ever blended.
              Place::Pointer => return None,
@@ -918,7 +918,7 @@ index e4dfc0fe5..b2701c76c 100644
          };
          let mut held = hold(host, list, snap.slot, f);
          let from = D3D12_TEXTURE_COPY_LOCATION {
-@@ -3164,6 +3693,10 @@ mod copy {
+@@ -3219,6 +3748,10 @@ mod copy {
              Place::Pointer => {
                  pointer_at((f.Width, f.Height), (width, height), squeeze, POINTER.load(Ordering::Relaxed))
              }
@@ -929,7 +929,7 @@ index e4dfc0fe5..b2701c76c 100644
              _ => ((width - f.Width) / 2, (height - f.Height) / 2),
          };
          let mut held = hold(host, list, snap.slot, f);
-@@ -3966,6 +4499,58 @@ mod tests {
+@@ -4021,6 +4554,58 @@ mod tests {
              assert_ne!(ru_ascii.pixels, bmp_ascii.pixels);
          }
      }
@@ -989,10 +989,10 @@ index e4dfc0fe5..b2701c76c 100644
  
  #[cfg(test)]
 diff --git a/crates/larp-gpu/src/queue.rs b/crates/larp-gpu/src/queue.rs
-index 6e8ce3041..676a3cddd 100644
+index e118b5ab1..2f4f52623 100644
 --- a/crates/larp-gpu/src/queue.rs
 +++ b/crates/larp-gpu/src/queue.rs
-@@ -1594,6 +1594,8 @@ extern "system" fn present(
+@@ -1598,6 +1598,8 @@ extern "system" fn present(
      // present" (the first 16) and "a queue still held a submission at a
      // present" (once).
      release_held_at_present(this, crate::host::late());
@@ -1001,7 +1001,7 @@ index 6e8ce3041..676a3cddd 100644
      let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
      if cfg!(feature = "diagnostics") && frame.is_power_of_two() {
          let (draws, dispatches) = crate::list::take_counts();
-@@ -1663,10 +1665,15 @@ extern "system" fn present(
+@@ -1667,10 +1669,15 @@ extern "system" fn present(
              .filter_map(|(_, plane)| crate::resource::host_copy(unsafe { *plane.resources }))
              .collect();
          let shown = host.present(&texture, &over, frame);
@@ -1018,10 +1018,10 @@ index 6e8ce3041..676a3cddd 100644
      // Diagnostics: the pass recorder's frame, triggers and saves.
      #[cfg(feature = "diagnostics")]
 diff --git a/crates/larp-gpu/src/texture.rs b/crates/larp-gpu/src/texture.rs
-index f3a0580c8..4137cce7c 100644
+index 22eacf8d5..8b289195c 100644
 --- a/crates/larp-gpu/src/texture.rs
 +++ b/crates/larp-gpu/src/texture.rs
-@@ -766,6 +766,7 @@ pub(crate) fn detile_into(layout: &larp_formats::texture::Layout, tiled: &[u8],
+@@ -1185,6 +1185,7 @@ pub(crate) fn detile_into(layout: &larp_formats::texture::Layout, tiled: &[u8],
          once!(desc = ?layout.desc, "texture of a title event not detiled");
          return false;
      }
@@ -1029,7 +1029,7 @@ index f3a0580c8..4137cce7c 100644
      for p in parts {
          let f = p.footprint.Footprint;
          let Some((offset, len, depth_pitch)) =
-@@ -803,6 +804,9 @@ pub(crate) fn detile_into(layout: &larp_formats::texture::Layout, tiled: &[u8],
+@@ -1222,6 +1223,9 @@ pub(crate) fn detile_into(layout: &larp_formats::texture::Layout, tiled: &[u8],
              );
              return false;
          }
@@ -1040,10 +1040,10 @@ index f3a0580c8..4137cce7c 100644
      true
  }
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index f68054c27..9ade6b35a 100644
+index 4cc80f6fb..228e71dae 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -347,6 +347,13 @@ const DEVICES: usize = PADS + 2;
+@@ -354,6 +354,13 @@ const DEVICES: usize = PADS + 2;
  const HISTORY: usize = 32;
  const POLL: Duration = Duration::from_millis(8);
  
@@ -1057,7 +1057,7 @@ index f68054c27..9ade6b35a 100644
  /// The keyboard's stand-in gamepad (virtual key, button); README lists it.
  /// Sticks: W/A/S/D left, I/J/K/L right; triggers Z and C.
  const FALLBACK_BUTTONS: [(u8, u32); 14] = [
-@@ -439,6 +446,10 @@ static CAMERA_INPUT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::
+@@ -446,6 +453,10 @@ static CAMERA_INPUT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::
  fn note_input(input: LastInput) {
      LAST_INPUT.store(input.code(), Ordering::Relaxed);
      CAMERA_INPUT.store(input.code(), Ordering::Relaxed);
@@ -1068,7 +1068,7 @@ index f68054c27..9ade6b35a 100644
  }
  
  /// The mouse moved the camera, by however little: the prompts stay as they are.
-@@ -1539,6 +1550,7 @@ pub struct Hub {
+@@ -1621,6 +1632,7 @@ pub struct Hub {
      /// Apart from the state: XInput can be slow, and the title reads
      /// readings every frame.
      source: Mutex<Box<dyn Source>>,
@@ -1076,7 +1076,7 @@ index f68054c27..9ade6b35a 100644
      /// Sets motor speeds on the host; taken by the rumble thread alone.
      rumbler: Mutex<Rumbler>,
      /// The motor speeds the title asked for last on each pad and the rumble
-@@ -1578,6 +1590,7 @@ impl Hub {
+@@ -1660,6 +1672,7 @@ impl Hub {
              rumbler: Mutex::new(source.rumbler()),
              rumble: [const { Mutex::new(None) }; PADS],
              source: Mutex::new(source),
@@ -1084,7 +1084,7 @@ index f68054c27..9ade6b35a 100644
              state: Mutex::new(State {
                  mapped: true,
                  drop_pause: Default::default(),
-@@ -1645,7 +1658,7 @@ impl Hub {
+@@ -1728,7 +1741,7 @@ impl Hub {
      /// Reads the host once; device callbacks run on the calling thread.
      fn poll(&self) {
          stats::poll_begins();
@@ -1093,7 +1093,7 @@ index f68054c27..9ade6b35a 100644
              let asked = Instant::now();
              let mut source = lock(&self.source);
              let wait = asked.elapsed();
-@@ -1666,6 +1679,14 @@ impl Hub {
+@@ -1749,6 +1762,14 @@ impl Hub {
          };
          #[cfg(feature = "diagnostics")]
          let keys = record_keys(keys);
@@ -1108,7 +1108,7 @@ index f68054c27..9ade6b35a 100644
          let keys = perf_key(keys);
          // Neutralise mapped mouse buttons as well as host keys/pads while
          // the settings overlay or pipeline prewarm owns input.
-@@ -1673,7 +1694,7 @@ impl Hub {
+@@ -1756,7 +1777,7 @@ impl Hub {
          let events = {
              let mut state = self.state();
              let (events, switched_from) =
@@ -1117,7 +1117,7 @@ index f68054c27..9ade6b35a 100644
              // Write the stop-rumble while still holding `state` so a concurrent
              // `set_rumble` cannot race and overwrite it on `old_slot`.
              if let Some(old_slot) = switched_from {
-@@ -1728,8 +1749,9 @@ impl State {
+@@ -1811,8 +1832,9 @@ impl State {
          pads: [Option<PadState>; PADS],
          keys: Vec<KeyState>,
          blocked: bool,
@@ -1128,7 +1128,7 @@ index f68054c27..9ade6b35a 100644
      }
  
      fn poll_with_inputs(
-@@ -1739,6 +1761,7 @@ impl State {
+@@ -1822,6 +1844,7 @@ impl State {
          pad_inputs: [Option<LastInput>; PADS],
          mut keys: Vec<KeyState>,
          blocked: bool,
@@ -1136,7 +1136,7 @@ index f68054c27..9ade6b35a 100644
      ) -> (Vec<Event>, Option<usize>) {
          let now = now();
          let mut events = std::mem::take(&mut self.pending);
-@@ -1917,6 +1940,7 @@ impl State {
+@@ -2013,6 +2036,7 @@ impl State {
              if gym_active && pad.is_some() { self.taps[slot].preserve_analog_triggers(typed, &mut keys); }
              let pad = pad.map(|p| {
                  let mut result = with_puzzle_keys(p, &keys, puzzle_active);
@@ -1144,7 +1144,7 @@ index f68054c27..9ade6b35a 100644
                  if gym_active {
                      result.left_trigger = result.left_trigger.max(p.left_trigger);
                      result.right_trigger = result.right_trigger.max(p.right_trigger);
-@@ -2014,7 +2038,7 @@ mod connection_tests {
+@@ -2111,7 +2135,7 @@ mod connection_tests {
          devices: &[Device; DEVICES],
          pads: [Option<PadState>; PADS],
      ) -> Vec<(usize, bool)> {
@@ -1153,7 +1153,7 @@ index f68054c27..9ade6b35a 100644
          events
              .iter()
              .map(|e| (e.device, e.current & STATUS_CONNECTED != 0))
-@@ -2715,7 +2739,7 @@ fn all_four_motor_levels_go_to_the_pad_in_use() {
+@@ -2839,7 +2863,7 @@ fn all_four_motor_levels_go_to_the_pad_in_use() {
      let hub = Hub::new(Box::new(Pads(set.clone())));
      // The one pad is in host slot 1, and so the title's device 1.
      let pads = [None, Some(PadState::default()), None, None];
@@ -1162,7 +1162,7 @@ index f68054c27..9ade6b35a 100644
      set_rumble(&hub.devices[1], &[1.0, 0.0, 0.5, 2.0]);
      hub.rumble();
      hub.rumble();
-@@ -2826,7 +2850,13 @@ extern "system" fn reading_device(this: *const Reading, out: *mut *const Device)
+@@ -2999,7 +3023,13 @@ extern "system" fn reading_device(this: *const Reading, out: *mut *const Device)
  }
  extern "system" fn key_count(this: *const Reading) -> u32 {
      match &reading(this).value {
@@ -1177,7 +1177,7 @@ index f68054c27..9ade6b35a 100644
          Value::Pad(_) => 0,
      }
  }
-@@ -2837,6 +2867,18 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
+@@ -3010,6 +3040,18 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
      if out.is_null() {
          return 0;
      }
@@ -1196,7 +1196,7 @@ index f68054c27..9ade6b35a 100644
      let n = keys.len().min(count as usize);
      // SAFETY: the title passes room for `count` keys.
      unsafe { std::ptr::copy_nonoverlapping(keys.as_ptr(), out, n) };
-@@ -2845,8 +2887,10 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
+@@ -3018,8 +3060,10 @@ extern "system" fn key_state(this: *const Reading, count: u32, out: *mut KeyStat
  extern "system" fn gamepad_state(this: *const Reading, out: *mut PadState) -> bool {
      match &reading(this).value {
          Value::Pad(state) if !out.is_null() => {
@@ -1208,7 +1208,7 @@ index f68054c27..9ade6b35a 100644
              true
          }
          _ => false,
-@@ -4267,3 +4311,124 @@ mod playstation_source_tests {
+@@ -4440,3 +4484,124 @@ mod playstation_source_tests {
          reset();
      }
  }
@@ -1334,7 +1334,7 @@ index f68054c27..9ade6b35a 100644
 +    }
 +}
 diff --git a/crates/larp-hle/src/modules/gameinput/actions.rs b/crates/larp-hle/src/modules/gameinput/actions.rs
-index e0c9f699c..0db2ab5bd 100644
+index 54ffb7a98..e64b00211 100644
 --- a/crates/larp-hle/src/modules/gameinput/actions.rs
 +++ b/crates/larp-hle/src/modules/gameinput/actions.rs
 @@ -1091,14 +1091,10 @@ fn evaluate(binding: &Binding, keys: &[KeyState], buttons: u32, dx: f32, dy: f32
@@ -1419,10 +1419,10 @@ index e0c9f699c..0db2ab5bd 100644
          let output = || {
              let mut raw = std::ptr::null();
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index b4ffbd0f5..b529c7d2d 100644
+index 8dced853f..a2d90b0ed 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -2237,6 +2237,9 @@ pub(super) fn action_bindings() -> Arc<Vec<super::actions::Binding>> {
+@@ -2242,6 +2242,9 @@ pub(super) fn action_bindings() -> Arc<Vec<super::actions::Binding>> {
  
  pub(super) fn action_buttons() -> u32 {
      let pressed = TRIGGER_PRESSED.swap(0, Ordering::Relaxed);
@@ -1432,7 +1432,7 @@ index b4ffbd0f5..b529c7d2d 100644
      if mouse_captured() && !crate::mapmouse::is_map_active() { (MOUSE_BUTTONS.load(Ordering::Relaxed) & HELD) | pressed } else { 0 }
  }
  
-@@ -4571,6 +4574,11 @@ pub fn handle_window_message(
+@@ -4599,6 +4602,11 @@ pub fn handle_window_message(
                  }
                  return false;
              }
@@ -1444,7 +1444,7 @@ index b4ffbd0f5..b529c7d2d 100644
              mouse_down(MB_LEFT);
              note_direct_press(MB_LEFT);
              false
-@@ -4587,6 +4595,11 @@ pub fn handle_window_message(
+@@ -4615,6 +4623,11 @@ pub fn handle_window_message(
                  return true;
              }
              if owns_capture(target) {
@@ -1456,7 +1456,7 @@ index b4ffbd0f5..b529c7d2d 100644
                  mouse_down(MB_RIGHT);
                  note_direct_press(MB_RIGHT);
              }
-@@ -4604,6 +4617,11 @@ pub fn handle_window_message(
+@@ -4632,6 +4645,11 @@ pub fn handle_window_message(
                  return true;
              }
              if owns_capture(target) {
@@ -1468,7 +1468,7 @@ index b4ffbd0f5..b529c7d2d 100644
                  mouse_down(MB_MIDDLE);
                  note_direct_press(MB_MIDDLE);
              }
-@@ -4628,6 +4646,10 @@ pub fn handle_window_message(
+@@ -4656,6 +4674,10 @@ pub fn handle_window_message(
              }
              if owns_capture(target) {
                  note_kbm_activity();
@@ -1479,7 +1479,7 @@ index b4ffbd0f5..b529c7d2d 100644
                  if hi == 1 {
                      mouse_down(MB_X1);
                      note_direct_press(MB_X1);
-@@ -4658,6 +4680,11 @@ pub fn handle_window_message(
+@@ -4686,6 +4708,11 @@ pub fn handle_window_message(
              if owns_capture(target) {
                  note_kbm_activity();
                  let delta = ((wparam >> 16) as u16) as i16;
@@ -1491,7 +1491,7 @@ index b4ffbd0f5..b529c7d2d 100644
                  let signed = if WHEEL_INVERT.load(Ordering::Relaxed) {
                      -i32::from(delta)
                  } else {
-@@ -5821,6 +5848,9 @@ fn mouse_down(bit: u32) {
+@@ -5889,6 +5916,9 @@ fn mouse_down(bit: u32) {
  /// held is taken with it and can't show again after its up.
  fn polled_mouse_buttons(captured: bool) -> u32 {
      let state = MOUSE_BUTTONS.fetch_and(HELD, Ordering::Relaxed);
@@ -1501,6 +1501,58 @@ index b4ffbd0f5..b529c7d2d 100644
      if captured {
          (state | state >> PRESSED_SHIFT) & HELD
      } else {
+diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
+index a8f2a01dd..2071f8fc2 100644
+--- a/crates/larp-hle/src/modules/lifecycle.rs
++++ b/crates/larp-hle/src/modules/lifecycle.rs
+@@ -208,13 +208,22 @@ pub extern "system" fn CreateWindowExW(
+     param: *const c_void,
+ ) -> HWND {
+     let (x, y, width, height) = fit(parent, x, y, width, height);
++    let presentation = parent.is_null() && style & wm::WS_CHILD == 0 && width >= 640 && height >= 360;
++    let initial_style = if presentation { style & !wm::WS_VISIBLE } else { style };
+     // SAFETY: the title's own arguments, forwarded (the size fitted).
+     let hwnd = unsafe {
+         wm::CreateWindowExW(
+-            ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
++            ex_style, class, name, initial_style, x, y, width, height, parent, menu, instance, param,
+         )
+     };
+     hook(hwnd);
++    if presentation && !hwnd.is_null() {
++        larp_gpu::wait_for_first_present(hwnd);
++        if style & wm::WS_VISIBLE != 0 {
++            // SAFETY: restore the requested visibility after installing the black erase handler.
++            unsafe { wm::ShowWindow(hwnd, wm::SW_SHOW) };
++        }
++    }
+     hwnd
+ }
+ 
+@@ -234,13 +243,22 @@ pub extern "system" fn CreateWindowExA(
+     param: *const c_void,
+ ) -> HWND {
+     let (x, y, width, height) = fit(parent, x, y, width, height);
++    let presentation = parent.is_null() && style & wm::WS_CHILD == 0 && width >= 640 && height >= 360;
++    let initial_style = if presentation { style & !wm::WS_VISIBLE } else { style };
+     // SAFETY: the title's own arguments, forwarded (the size fitted).
+     let hwnd = unsafe {
+         wm::CreateWindowExA(
+-            ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
++            ex_style, class, name, initial_style, x, y, width, height, parent, menu, instance, param,
+         )
+     };
+     hook(hwnd);
++    if presentation && !hwnd.is_null() {
++        larp_gpu::wait_for_first_present(hwnd);
++        if style & wm::WS_VISIBLE != 0 {
++            // SAFETY: restore the requested visibility after installing the black erase handler.
++            unsafe { wm::ShowWindow(hwnd, wm::SW_SHOW) };
++        }
++    }
+     hwnd
+ }
+ 
 diff --git a/crates/larp-hle/src/weather.rs b/crates/larp-hle/src/weather.rs
 index 562b41db0..bff9f7d3c 100644
 --- a/crates/larp-hle/src/weather.rs
@@ -1552,55 +1604,3 @@ index 562b41db0..bff9f7d3c 100644
      fn mk_clock(year: i32, month: i32, day: i32, hour: i32, minute: i32) -> Clock {
          Clock { weekday: 0, day, month, year, hour, minute, second: 0, ms: 0 }
      }
-diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
-index 5942a960f..1cb5f499e 100644
---- a/crates/larp-hle/src/modules/lifecycle.rs
-+++ b/crates/larp-hle/src/modules/lifecycle.rs
-@@ -208,13 +208,22 @@ pub extern "system" fn CreateWindowExW(
-     param: *const c_void,
- ) -> HWND {
-     let (x, y, width, height) = fit(parent, x, y, width, height);
-+    let presentation = parent.is_null() && style & wm::WS_CHILD == 0 && width >= 640 && height >= 360;
-+    let initial_style = if presentation { style & !wm::WS_VISIBLE } else { style };
-     // SAFETY: the title's own arguments, forwarded (the size fitted).
-     let hwnd = unsafe {
-         wm::CreateWindowExW(
--            ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
-+            ex_style, class, name, initial_style, x, y, width, height, parent, menu, instance, param,
-         )
-     };
-     hook(hwnd);
-+    if presentation && !hwnd.is_null() {
-+        larp_gpu::wait_for_first_present(hwnd);
-+        if style & wm::WS_VISIBLE != 0 {
-+            // SAFETY: restore the requested visibility after installing the black erase handler.
-+            unsafe { wm::ShowWindow(hwnd, wm::SW_SHOW) };
-+        }
-+    }
-     hwnd
- }
- 
-@@ -234,13 +243,22 @@ pub extern "system" fn CreateWindowExA(
-     param: *const c_void,
- ) -> HWND {
-     let (x, y, width, height) = fit(parent, x, y, width, height);
-+    let presentation = parent.is_null() && style & wm::WS_CHILD == 0 && width >= 640 && height >= 360;
-+    let initial_style = if presentation { style & !wm::WS_VISIBLE } else { style };
-     // SAFETY: the title's own arguments, forwarded (the size fitted).
-     let hwnd = unsafe {
-         wm::CreateWindowExA(
--            ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
-+            ex_style, class, name, initial_style, x, y, width, height, parent, menu, instance, param,
-         )
-     };
-     hook(hwnd);
-+    if presentation && !hwnd.is_null() {
-+        larp_gpu::wait_for_first_present(hwnd);
-+        if style & wm::WS_VISIBLE != 0 {
-+            // SAFETY: restore the requested visibility after installing the black erase handler.
-+            unsafe { wm::ShowWindow(hwnd, wm::SW_SHOW) };
-+        }
-+    }
-     hwnd
- }
- 

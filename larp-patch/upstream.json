@@ -1,59 +1,59 @@
 {
-    "windows_full_sha256": "ff347294b3608fcb26c2dba6c75f3071d09814331418ab2572bced16e55b032e",
-    "repo_url": "https://git.larpcity.xyz/larpcity/larp.git",
-    "ref": "v1.4.0",
-    "commit": "ebb48959a3fd4e74c106b553cb2f05758caab261",
-    "commit_short": "ebb48959",
-    "commit_date": "2026-12-27 13:34:43 +0530",
-    "describe": "v1.4.0",
-    "hook_files": [
-        "crates/larp-core/src/lib.rs",
-        "crates/larp-gpu/src/lib.rs",
-        "crates/larp-gpu/src/barriers.rs",
-        "crates/larp-gpu/src/host.rs",
-        "crates/larp-gpu/src/texture.rs",
-        "crates/larp-gpu/src/queue.rs",
-        "crates/larp-gpu/src/dlssfg.rs",
-        "crates/larp-gpu/src/overlay.rs",
-        "crates/larp-hle/src/modules/gameinput.rs",
-        "crates/larp-hle/src/modules/lifecycle.rs",
-        "crates/larp-hle/src/modules/gameinput/actions.rs",
-        "crates/larp-hle/src/modules/gameinput/mouse.rs",
-        "crates/larp-hle/src/weather.rs",
-        "apps/larp/src/run.rs"
-    ],
-    "added_files": [
-        {
-            "src": "phone_lock.rs",
-            "dst": "crates/larp-gpu/src/phone_lock.rs"
-        },
-        {
-            "src": "phone_capture.rs",
-            "dst": "crates/larp-gpu/src/phone_capture.rs"
-        },
-        {
-            "src": "phone_home.rs",
-            "dst": "crates/larp-gpu/src/phone_home.rs"
-        },
-        {
-            "src": "phone_stream.rs",
-            "dst": "crates/larp-gpu/src/phone_stream.rs"
-        },
-        {
-            "src": "phone_input.rs",
-            "dst": "crates/larp-hle/src/modules/gameinput/phone_input.rs"
-        },
-        {
-            "src": "phone_context.rs",
-            "dst": "crates/larp-hle/src/modules/gameinput/phone_context.rs"
-        },
-        {
-            "src": "whatup.rs",
-            "dst": "crates/larp-hle/src/modules/gameinput/whatup.rs"
-        },
-        {
-            "src": "whatup_link.rs",
-            "dst": "crates/larp-hle/src/modules/gameinput/whatup_link.rs"
-        }
-    ]
+  "windows_full_sha256": "213bc7a269cdfdba947fcf5d3a5a1187f2aaa4b44627c727e90ce6168bd5af81",
+  "repo_url": "https://git.larpcity.xyz/larpcity/larp.git",
+  "ref": "v1.4.1",
+  "commit": "52489175017a73086b7edfd1cc6780c1e249c3ff",
+  "commit_short": "52489175",
+  "commit_date": "2026-12-30 07:56:04 +0530",
+  "describe": "v1.4.1",
+  "hook_files": [
+    "crates/larp-core/src/lib.rs",
+    "crates/larp-gpu/src/lib.rs",
+    "crates/larp-gpu/src/barriers.rs",
+    "crates/larp-gpu/src/host.rs",
+    "crates/larp-gpu/src/texture.rs",
+    "crates/larp-gpu/src/queue.rs",
+    "crates/larp-gpu/src/dlssfg.rs",
+    "crates/larp-gpu/src/overlay.rs",
+    "crates/larp-hle/src/modules/gameinput.rs",
+    "crates/larp-hle/src/modules/lifecycle.rs",
+    "crates/larp-hle/src/modules/gameinput/actions.rs",
+    "crates/larp-hle/src/modules/gameinput/mouse.rs",
+    "crates/larp-hle/src/weather.rs",
+    "apps/larp/src/run.rs"
+  ],
+  "added_files": [
+    {
+      "src": "phone_lock.rs",
+      "dst": "crates/larp-gpu/src/phone_lock.rs"
+    },
+    {
+      "src": "phone_capture.rs",
+      "dst": "crates/larp-gpu/src/phone_capture.rs"
+    },
+    {
+      "src": "phone_home.rs",
+      "dst": "crates/larp-gpu/src/phone_home.rs"
+    },
+    {
+      "src": "phone_stream.rs",
+      "dst": "crates/larp-gpu/src/phone_stream.rs"
+    },
+    {
+      "src": "phone_input.rs",
+      "dst": "crates/larp-hle/src/modules/gameinput/phone_input.rs"
+    },
+    {
+      "src": "phone_context.rs",
+      "dst": "crates/larp-hle/src/modules/gameinput/phone_context.rs"
+    },
+    {
+      "src": "whatup.rs",
+      "dst": "crates/larp-hle/src/modules/gameinput/whatup.rs"
+    },
+    {
+      "src": "whatup_link.rs",
+      "dst": "crates/larp-hle/src/modules/gameinput/whatup_link.rs"
+    }
+  ]
 }
