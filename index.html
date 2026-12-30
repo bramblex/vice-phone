@@ -1,69 +1,753 @@
 <!doctype html>
-<html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vice Phone · 1.0 RC1</title>
-<meta property="og:title" content="Vice Phone · GTA VI · 1.0 RC1">
-<meta property="og:url" content="https://bramblex.github.io/vice-phone/">
-<meta name="description" content="Music, apps and notifications on the in-game phone in GTA VI. 在游戏手机里听歌、看短剧、使用应用。">
-<meta property="og:image" content="https://bramblex.github.io/vice-phone/assets/images/cover.jpg">
-<link rel="icon" href="favicon.svg"><link rel="stylesheet" href="styles.css"><script src="app.js" defer></script>
-</head><body><header><nav>
-<a class="brand" href="#"><img src="favicon.svg" width="34" height="34" alt=""> Vice Phone</a>
-<a class="" href="#demo"><span lang="zh-CN">实机演示</span><span lang="en">Demo</span></a><a class="" href="#start"><span lang="zh-CN">安装</span><span lang="en">Setup</span></a><a class="" href="#apps"><span lang="zh-CN">应用</span><span lang="en">Apps</span></a><a class="" href="#help"><span lang="zh-CN">操作</span><span lang="en">Controls</span></a>
-<button id="lang" type="button" aria-label="Switch language / 切换语言"><span lang="zh-CN">EN</span><span lang="en">中文</span></button>
-</nav></header>
-<main><div class="hero"><div class="intro">
-<small><i></i> 1.0 RC1　/　LARPCITY v1.4.0</small>
-<h1>Vice<br><em>Phone</em></h1>
-<h3><span lang="zh-CN">在游戏里，掏出手机。</span><span lang="en">Stay in the game.</span></h3>
-<p><span lang="zh-CN">开车听本地歌单，停车刷视频，等人时玩一局 GBA。应用就在角色手里的那块屏幕上。</span><span lang="en">Drive to your own playlist, watch a clip while parked or play GBA while you wait. All on the phone in your character’s hand.</span></p>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Vice Phone · 1.0 RC1</title>
+  <meta name="description" content="In-game smartphone OS and .lpa app runtime for GTA VI (LarpCity v1.4.0). 把应用、本地音乐和实时通知胶囊装进角色手里的手机。">
+  <meta name="theme-color" content="#0b0912">
+  <link rel="canonical" href="https://bramblex.github.io/vice-phone/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Vice Phone · 1.0 RC1 for GTA VI">
+  <meta property="og:description" content="Apps, local music with synced lyrics, native GBA emulation and HUD notifications on the phone in your character's hand.">
+  <meta property="og:url" content="https://bramblex.github.io/vice-phone/">
+  <meta property="og:image" content="https://bramblex.github.io/vice-phone/assets/images/cover.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <script>
+    (function () {
+      var k = 'vice-language', l = (navigator.language || '').toLowerCase().indexOf('zh') === 0 ? 'zh-CN' : 'en';
+      try { var s = localStorage.getItem(k); if (s === 'en' || s === 'zh-CN') l = s; } catch (e) {}
+      document.documentElement.lang = l;
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">
+    <span lang="zh-CN">跳到正文</span><span lang="en">Skip to content</span>
+  </a>
 
-<div class="actions"><a class="primary" href="https://github.com/bramblex/vice-phone/releases/tag/larp-v1.4.0-v1.0.0-rc.1"><span lang="zh-CN">下载 RC1　↗</span><span lang="en">Get RC1　↗</span></a><a class="ghost" href="#demo"><span lang="zh-CN">▶　看实机</span><span lang="en">▶　Watch demo</span></a></div>
-<p class="spec">Windows x64　·　NVIDIA　·　WebView2<br><span lang="zh-CN">需自备 GTA VI 1.0.2.1，升级前请先备份。</span><span lang="en">Requires your own GTA VI 1.0.2.1. Back up before upgrading.</span></p>
-</div><figure><img alt="Vice Phone · GTA VI" src="assets/images/cover.jpg"><figcaption>VICE PHONE　 /　 <span lang="zh-CN">游戏实录</span><span lang="en">IN GAME</span></figcaption></figure></div>
+  <header class="topbar" id="top">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="Vice Phone">
+        <img src="favicon.svg" width="30" height="30" alt="">
+        <span class="brand-name">Vice Phone</span>
+        <span class="brand-tag">RC1</span>
+      </a>
 
-<section id="demo"><small>01　/　IN GAME</small>
-<h2><span lang="zh-CN">从掏出手机到回到道路</span><span lang="en">From Home to the open road</span></h2>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#switch"><span lang="zh-CN">切换</span><span lang="en">Switch</span></a>
+        <a href="#demo"><span lang="zh-CN">实机</span><span lang="en">Demo</span></a>
+        <a href="#showcase"><span lang="zh-CN">画面</span><span lang="en">Gallery</span></a>
+        <a href="#apps"><span lang="zh-CN">应用</span><span lang="en">Apps</span></a>
+        <a href="#start"><span lang="zh-CN">安装</span><span lang="en">Setup</span></a>
+        <a href="#help"><span lang="zh-CN">按键</span><span lang="en">Controls</span></a>
+      </nav>
 
-<video controls playsinline muted preload="none" poster="assets/images/cover.jpg" src="assets/videos/rc1.mp4"></video>
-<div class="chapters">
-<button type="button" data-time="0.00">0:00 <span lang="zh-CN">掏出手机</span><span lang="en">Vice Phone</span></button>
-<button type="button" data-time="7.54">0:07 <span lang="zh-CN">安装应用</span><span lang="en">App store</span></button>
-<button type="button" data-time="23.00">0:23 <span lang="zh-CN">桌面翻页</span><span lang="en">Change pages</span></button>
-<button type="button" data-time="29.50">0:29 <span lang="zh-CN">本地音乐</span><span lang="en">Local music</span></button>
-<button type="button" data-time="38.79">0:38 <span lang="zh-CN">通知胶囊</span><span lang="en">Overlay</span></button>
-<button type="button" data-time="57.88">0:57 <span lang="zh-CN">红果短剧</span><span lang="en">Hongguo</span></button>
-<button type="button" data-time="67.71">1:07 <span lang="zh-CN">抖音</span><span lang="en">Douyin</span></button>
-<button type="button" data-time="80.88">1:20 <span lang="zh-CN">GBA 掌机</span><span lang="en">Game Boy Advance</span></button>
-<button type="button" data-time="94.42">1:34 <span lang="zh-CN">手机设置</span><span lang="en">Phone settings</span></button>
-<button type="button" data-time="109.88">1:49 <span lang="zh-CN">独立重启</span><span lang="en">Restart the phone</span></button></div>
-<p><span lang="zh-CN">静音实录 · 2 分 10 秒，含桌面截图和慢放镜头。商店使用本地 RC 目录，网络内容以实际访问为准。</span><span lang="en">Silent capture · 2 min 10 s with desktop screenshots and slow motion. Local RC catalog preview. Online content varies.</span></p></section>
+      <div class="topbar-actions">
+        <button id="lang" class="btn-chip" type="button" aria-label="Switch language / 切换语言">
+          <span lang="zh-CN">EN</span><span lang="en">中文</span>
+        </button>
+        <a class="btn-chip btn-chip-accent nav-dl" href="https://github.com/bramblex/vice-phone/releases/tag/larp-v1.4.0-v1.0.0-rc.1">
+          <span lang="zh-CN">下载 RC1</span><span lang="en">Get RC1</span>
+        </a>
+        <button id="menuBtn" class="btn-chip menu-btn" type="button" aria-expanded="false" aria-controls="mobileNav" aria-label="Menu / 菜单">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+      </div>
+    </div>
 
-<section id="start"><small>02　/　SETUP</small>
-<h2><span lang="zh-CN">首次启动</span><span lang="en">Your first launch</span></h2>
+    <div class="mobile-nav" id="mobileNav" hidden>
+      <div class="container mobile-nav-inner">
+        <a href="#switch"><span lang="zh-CN">原生 ↔ Vice 切换</span><span lang="en">Native ↔ Vice Swap</span></a>
+        <a href="#demo"><span lang="zh-CN">实机演示</span><span lang="en">Gameplay Demo</span></a>
+        <a href="#showcase"><span lang="zh-CN">实机画面</span><span lang="en">In-Game Gallery</span></a>
+        <a href="#tools"><span lang="zh-CN">启动器与管理窗</span><span lang="en">Desktop Tools</span></a>
+        <a href="#apps"><span lang="zh-CN">应用商店 (7)</span><span lang="en">App Catalog (7)</span></a>
+        <a href="#start"><span lang="zh-CN">安装与升级</span><span lang="en">Setup &amp; Upgrade</span></a>
+        <a href="#help"><span lang="zh-CN">按键与问答</span><span lang="en">Controls &amp; FAQ</span></a>
+        <a class="mobile-nav-cta" href="https://github.com/bramblex/vice-phone/releases/tag/larp-v1.4.0-v1.0.0-rc.1">
+          <span lang="zh-CN">下载 Vice Phone 1.0 RC1 ↗</span><span lang="en">Download Vice Phone 1.0 RC1 ↗</span>
+        </a>
+      </div>
+    </div>
+  </header>
 
-<div class="steps">
-<article><small>01</small><h3><span lang="zh-CN">解压整合包</span><span lang="en">Extract the bundle</span></h3><p><span lang="zh-CN">从发布页下载 ZIP 和校验文件，核对 SHA-256。解压到新目录。使用红果时，请避开以点号开头的文件夹。</span><span lang="en">Download the ZIP and checksum. Verify SHA-256 and extract to a new writable folder. For Hongguo, avoid any folder name starting with a dot.</span></p></article>
-<article><small>02</small><h3><span lang="zh-CN">选游戏目录</span><span lang="en">Find your game</span></h3><p><span lang="zh-CN">打开 Launcher.exe，选择包含 game_scarlett_master.exe 的目录。从 Series S 开始。</span><span lang="en">Open Launcher.exe, select the folder containing game_scarlett_master.exe and start with Series S.</span></p></article>
-<article><small>03</small><h3><span lang="zh-CN">掏出手机</span><span lang="en">Raise the phone</span></h3><p><span lang="zh-CN">进入自由行动场景，按 ↑ 掏出手机。看到原生界面时，短按 C、鼠标中键或 R3。</span><span lang="en">In free roam press ↑ to raise the phone. If the original screen appears, tap C, middle click or R3.</span></p></article></div>
-<aside><strong><span lang="zh-CN">正在升级？</span><span lang="en">Upgrading?</span></strong><p><span lang="zh-CN">退出游戏和管理窗口，备份 data、larp-phone 和自定义应用目录。保留旧版，另行解压 RC。旧协议应用需要重装 v2 版本。</span><span lang="en">Close the game and Manager. Back up data, larp-phone and custom app folders. Keep the old build, extract separately and reinstall v2 apps.</span></p><a class="" href="https://github.com/bramblex/vice-phone/blob/larp-v1.4.0-v1.0.0-rc.1/docs/START-HERE.md"><span lang="zh-CN">阅读安装与恢复指南 ↗</span><span lang="en">Installation and recovery ↗</span></a></aside></section>
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="status-pill">
+            <span class="dot" aria-hidden="true"></span>
+            <span>1.0 RC1 · LarpCity v1.4.0</span>
+            <span class="status-sep">/</span>
+            <span lang="zh-CN">已上线</span><span lang="en">Released</span>
+          </div>
 
-<section id="apps"><small>03　/　CATALOG</small>
-<h2><span lang="zh-CN">把喜欢的应用装进手机</span><span lang="en">Pick your apps</span></h2>
-<p><span lang="zh-CN">在启动器打开 Vice Phone 管理窗口，从商店安装或选择可信的 .lpa。部分应用可运行本地代码。网络服务可能需要登录，内容因地区而异。</span><span lang="en">Open Manager from the launcher. Install from the store or choose a trusted .lpa file. Some apps run local code. Online services may require sign-in and vary by region.</span></p>
-<div class="grid"><div><img src="assets/icons/douyin-phone.png" alt="" loading="lazy" width="56" height="56"><div><strong><span lang="zh-CN">抖音</span><span lang="en">Douyin</span></strong><p><span lang="zh-CN">竖屏推荐流与弹幕</span><span lang="en">Portrait feed and comments</span></p></div></div><div><img src="assets/icons/gba-emu.png" alt="" loading="lazy" width="56" height="56"><div><strong><span lang="zh-CN">GBA 掌机</span><span lang="en">GBA</span></strong><p><span lang="zh-CN">内置测试程序，可自备 ROM</span><span lang="en">Test program or your own ROM</span></p></div></div><div><img src="assets/icons/bili-live.png" alt="" loading="lazy" width="56" height="56"><div><strong><span lang="zh-CN">哔哩哔哩直播</span><span lang="en">Bilibili Live</span></strong><p><span lang="zh-CN">浏览直播间</span><span lang="en">Browse live rooms</span></p></div></div><div><img src="assets/icons/hongguo.png" alt="" loading="lazy" width="56" height="56"><div><strong><span lang="zh-CN">红果短剧</span><span lang="en">Hongguo</span></strong><p><span lang="zh-CN">竖屏短剧与选集</span><span lang="en">Vertical drama episodes</span></p></div></div><div><img src="assets/icons/hghub.png" alt="" loading="lazy" width="56" height="56"><div><strong><span lang="zh-CN">黄果短剧</span><span lang="en">HGhub</span></strong><p><span lang="zh-CN">最近观看与收藏</span><span lang="en">Recent and saved dramas</span></p></div></div><div><img src="assets/icons/x-phone.png" alt="" loading="lazy" width="56" height="56"><div><strong><span lang="zh-CN">X</span><span lang="en">X</span></strong><p><span lang="zh-CN">时间线与动态</span><span lang="en">Your timeline</span></p></div></div><div><img src="assets/icons/tiktok-phone.png" alt="" loading="lazy" width="56" height="56"><div><strong><span lang="zh-CN">TikTok</span><span lang="en">TikTok</span></strong><p><span lang="zh-CN">浏览短视频</span><span lang="en">Short videos</span></p></div></div></div><a class="ghost" href="https://github.com/bramblex/vice-phone-apps/releases/tag/v1.0.0-rc.1"><span lang="zh-CN">全部 7 个应用与校验文件 ↗</span><span lang="en">All 7 packages and checksums ↗</span></a></section>
+          <h1>
+            <span class="h1-top">Vice</span>
+            <span class="h1-accent">Phone</span>
+          </h1>
 
-<section id="help"><small>04　/　CONTROLS</small>
-<h2><span lang="zh-CN">记住这几个键</span><span lang="en">Keep these keys handy</span></h2>
+          <p class="hero-lead">
+            <span lang="zh-CN"><span class="lead-line">把应用、本地音乐与<span class="nw">实时通知</span>，</span><span class="lead-line">装进角色手里的<span class="nw">那块手机</span>。</span></span>
+            <span lang="en">Apps, local music, and live alerts—running on the phone in your character’s hand.</span>
+          </p>
 
-<table><thead>
-<tr><th><span lang="zh-CN">操作</span><span lang="en">Action</span></th><th><span lang="zh-CN">键鼠</span><span lang="en">PC</span></th><th><span lang="zh-CN">手柄</span><span lang="en">Pad</span></th></tr></thead><tbody>
-<tr><td><span lang="zh-CN">翻页</span><span lang="en">Change page</span></td><td>Q / E</td><td>LB / RB</td></tr>
-<tr><td><span lang="zh-CN">移动</span><span lang="en">Move</span></td><td>↑ ↓ ← →</td><td>D-pad</td></tr>
-<tr><td><span lang="zh-CN">确认</span><span lang="en">Select</span></td><td>Enter</td><td>A</td></tr>
-<tr><td><span lang="zh-CN">返回或收起</span><span lang="en">Back or lower</span></td><td>Backspace</td><td>B</td></tr>
-<tr><td><span lang="zh-CN">强制回主页</span><span lang="en">Force Home</span></td><td>C ≥ 0.55 s</td><td>R3 ≥ 0.55 s</td></tr></tbody></table>
-<details><summary><span lang="zh-CN">怎么听自己的音乐？</span><span lang="en">How do I play my music?</span></summary><p><span lang="zh-CN">在管理窗口指定音乐目录，用主页底部的组件打开播放器。收起手机后，曲目和同步歌词可显示在顶部胶囊里。</span><span lang="en">Choose a music folder in Manager and open the bottom music widget. The overlay can show tracks and synced lyrics with the phone put away.</span></p></details>
-<details><summary><span lang="zh-CN">应用卡在加载中？</span><span lang="en">Stuck loading?</span></summary><p><span lang="zh-CN">长按回主页，检查网络、站点登录和应用协议。必要时在手机设置中重启 Vice Phone。</span><span lang="en">Hold to return Home. Check the network, sign-in and protocol version. Restart Vice Phone in phone settings if needed.</span></p></details>
-<details><summary><span lang="zh-CN">想开发应用？</span><span lang="en">Building an app?</span></summary><p><span lang="zh-CN">使用协议 v2。WebApp 每次加载文档后，在首屏绘制完成时调用 window.larpPhoneApp.ready()。</span><span lang="en">Use protocol v2. Call window.larpPhoneApp.ready() after rendering the first screen of each document.</span></p></details></section></main>
-<footer>Vice Phone　·　<span lang="zh-CN">非官方项目</span><span lang="en">Unofficial project</span>　 <a class="" href="https://github.com/bramblex/vice-phone">GitHub ↗</a>　 <a class="" href="https://github.com/bramblex/vice-phone/issues"><span lang="zh-CN">反馈问题</span><span lang="en">Report an issue</span></a>　 <a class="" href="https://github.com/bramblex/vice-phone/blob/larp-v1.4.0-v1.0.0-rc.1/docs/larp-phone-app-architecture.md">SDK ↗</a></footer></body></html>
+          <p class="hero-sub">
+            <span lang="zh-CN">开车听同步歌词歌单，停车看短剧或刷视频，等朋友时直接玩一局 GBA。方向盘、油门和视角始终归 GTA VI。</span>
+            <span lang="en">Play your own playlist while driving, watch short dramas when parked, or boot GBA while you wait. Steering, throttle, and camera always stay yours.</span>
+          </p>
+
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="https://github.com/bramblex/vice-phone/releases/tag/larp-v1.4.0-v1.0.0-rc.1">
+              <span lang="zh-CN">下载 1.0 RC1</span><span lang="en">Download 1.0 RC1</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+            <a class="btn btn-secondary" href="#demo">
+              <span class="play-tri" aria-hidden="true">▶</span>
+              <span lang="zh-CN">观看静音实录</span><span lang="en">Watch silent demo</span>
+            </a>
+          </div>
+
+          <dl class="spec-row">
+            <div>
+              <dt><span lang="zh-CN">系统</span><span lang="en">OS</span></dt>
+              <dd>Windows x64</dd>
+            </div>
+            <div>
+              <dt><span lang="zh-CN">显卡</span><span lang="en">GPU</span></dt>
+              <dd>NVIDIA</dd>
+            </div>
+            <div>
+              <dt><span lang="zh-CN">运行时</span><span lang="en">Runtime</span></dt>
+              <dd>WebView2</dd>
+            </div>
+            <div>
+              <dt><span lang="zh-CN">游戏版本</span><span lang="en">Game</span></dt>
+              <dd>GTA VI 1.0.2.1</dd>
+            </div>
+          </dl>
+          <p class="hero-note">
+            <span lang="zh-CN">需自备 GTA VI 1.0.2.1，整合包不含游戏、音乐或 ROM。升级旧版前请先备份。</span>
+            <span lang="en">Bring your own GTA VI 1.0.2.1. No game files, music, or ROMs included. Back up before upgrading.</span>
+          </p>
+        </div>
+
+        <figure class="hero-stage">
+          <div class="stage-frame">
+            <img src="assets/images/cover.jpg" width="1800" height="1013" alt="Vice Phone running inside GTA VI in a car overlooking Leonida" data-alt-zh="GTA VI 车内实机画面：角色手持运行 Vice Phone 的手机" data-alt-en="Vice Phone running inside GTA VI in a car overlooking Leonida" fetchpriority="high">
+          </div>
+          <figcaption class="stage-caption">
+            <span class="cap-dot" aria-hidden="true"></span>
+            <span lang="zh-CN">游戏实拍 · 首页同时显示游戏时间、天气、提醒事项、原生与已装应用以及底部音乐条</span>
+            <span lang="en">In-game capture · Live game clock, weather, Reminders, native + installed apps, and persistent Music widget</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Native <-> Vice Phone Live Comparison -->
+    <section class="section" id="switch">
+      <div class="container">
+        <div class="switch-layout">
+          <div class="switch-copy">
+            <span class="eyebrow">01 · <span lang="zh-CN">无缝切换</span><span lang="en">INSTANT HANDOFF</span></span>
+            <h2>
+              <span lang="zh-CN">同一块手机，轻按即切回原生。</span>
+              <span lang="en">Same handset. Tap to swap anytime.</span>
+            </h2>
+            <p class="section-desc">
+              <span lang="zh-CN">Vice Phone 直接接管游戏渲染出的手机屏幕：保留原生「提醒事项」与应用入口，同时扩展多页桌面、小组件、音乐与 <code>.lpa</code> 应用。短按 <kbd>C</kbd>、鼠标中键或手柄 <kbd class="pad-stick">R3</kbd> 随时切回原生手机，下次举起自动记住选择。</span>
+              <span lang="en">Vice Phone renders straight onto the in-game phone screen—keeping native Reminders and game apps while adding multi-page widgets, local music, and <code>.lpa</code> apps. Tap <kbd>C</kbd>, middle click, or <kbd class="pad-stick">R3</kbd> to switch back anytime; your choice is remembered.</span>
+            </p>
+
+            <div class="swap-controls" role="group" aria-label="Phone screen comparison">
+              <button type="button" class="swap-btn" data-swap="0" aria-pressed="false">
+                <span lang="zh-CN">原生手机</span><span lang="en">Native phone</span>
+              </button>
+              <button type="button" class="swap-btn is-active" data-swap="100" aria-pressed="true">
+                <span lang="zh-CN">Vice Phone</span><span lang="en">Vice Phone</span>
+              </button>
+            </div>
+
+            <div class="switch-facts">
+              <div>
+                <strong><span lang="zh-CN">输入归属明确</span><span lang="en">Strict input gating</span></strong>
+                <p><span lang="zh-CN">原生手机停止渲染的第一帧，游戏立即收回输入；不会误吞步行或驾驶按键。</span><span lang="en">The first frame the native phone stops rendering, input returns immediately to GTA VI.</span></p>
+              </div>
+              <div>
+                <strong><span lang="zh-CN">游戏时钟与天气</span><span lang="en">Game clock &amp; weather</span></strong>
+                <p><span lang="zh-CN">同步显示 GTA VI 1.0.2.1 游戏内时间、天气图标与摄氏温度。</span><span lang="en">Displays live in-game time, weather icon, and temperature in °C on build 1.0.2.1.</span></p>
+              </div>
+            </div>
+          </div>
+
+          <div class="compare-card" id="compareCard" style="--split:100%">
+            <div class="compare-viewport">
+              <img class="compare-img compare-base" src="assets/images/swap-native.jpg" width="1120" height="840" alt="Native in-game phone" data-alt-zh="GTA VI 原生手机界面实拍" data-alt-en="Native GTA VI phone interface">
+              <img class="compare-img compare-top" src="assets/images/swap-vice.jpg" width="1120" height="840" alt="Vice Phone in-game screen" data-alt-zh="Vice Phone 游戏内手机界面实拍" data-alt-en="Vice Phone in-game screen">
+              <div class="compare-divider" aria-hidden="true"><span>↔</span></div>
+              <span class="compare-badge badge-left"><span lang="zh-CN">原生</span><span lang="en">Native</span></span>
+              <span class="compare-badge badge-right">Vice Phone</span>
+              <input class="compare-range" id="compareRange" type="range" min="0" max="100" value="100" aria-label="Slide between Native phone and Vice Phone / 拖动对比原生手机与 Vice Phone">
+            </div>
+            <p class="compare-hint">
+              <span lang="zh-CN">拖动滑块或点击按钮对比（同机位游戏实拍）</span>
+              <span lang="en">Drag the slider or tap buttons to compare (matched in-game frames)</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Demo Video (#demo preserved!) -->
+    <section class="section" id="demo">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">02 · <span lang="zh-CN">实机演示</span><span lang="en">IN-GAME FILM</span></span>
+            <h2>
+              <span lang="zh-CN">从掏出手机，到回到莱奥尼达街道</span>
+              <span lang="en">From raising the phone to the open road</span>
+            </h2>
+          </div>
+          <div class="demo-meta">
+            <span class="meta-pill"><span lang="zh-CN">无声实录</span><span lang="en">Silent · No audio</span></span>
+            <span class="meta-pill">1600×900 · 2:10</span>
+          </div>
+        </div>
+
+        <div class="cinema-shell">
+          <div class="cinema-video-wrap">
+            <video id="demoVideo" controls playsinline muted preload="metadata" poster="assets/images/cover.jpg" src="assets/videos/rc1.mp4"></video>
+          </div>
+          <div class="chapter-rail" role="tablist" aria-label="Video chapters / 视频章节">
+            <button type="button" class="chapter-btn is-active" data-time="0.00">
+              <span class="ch-t">0:00</span><span class="ch-n"><span lang="zh-CN">掏出手机</span><span lang="en">Raise phone</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="4.04">
+              <span class="ch-t">0:04</span><span class="ch-n"><span lang="zh-CN">启动器</span><span lang="en">Launcher</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="7.54">
+              <span class="ch-t">0:07</span><span class="ch-n"><span lang="zh-CN">应用商店</span><span lang="en">App store</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="14.75">
+              <span class="ch-t">0:14</span><span class="ch-n"><span lang="zh-CN">切换系统</span><span lang="en">Switch phone</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="23.00">
+              <span class="ch-t">0:23</span><span class="ch-n"><span lang="zh-CN">桌面翻页</span><span lang="en">Page 2</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="29.50">
+              <span class="ch-t">0:29</span><span class="ch-n"><span lang="zh-CN">本地音乐</span><span lang="en">Local music</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="38.79">
+              <span class="ch-t">0:38</span><span class="ch-n"><span lang="zh-CN">通知胶囊</span><span lang="en">Overlay</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="42.21">
+              <span class="ch-t">0:42</span><span class="ch-n"><span lang="zh-CN">收起歌词</span><span lang="en">Now playing</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="57.88">
+              <span class="ch-t">0:57</span><span class="ch-n"><span lang="zh-CN">红果短剧</span><span lang="en">Hongguo</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="70.83">
+              <span class="ch-t">1:10</span><span class="ch-n"><span lang="zh-CN">TikTok</span><span lang="en">TikTok</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="80.88">
+              <span class="ch-t">1:20</span><span class="ch-n"><span lang="zh-CN">GBA 掌机</span><span lang="en">GBA</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="94.42">
+              <span class="ch-t">1:34</span><span class="ch-n"><span lang="zh-CN">手机设置</span><span lang="en">Settings</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="109.88">
+              <span class="ch-t">1:49</span><span class="ch-n"><span lang="zh-CN">独立重启</span><span lang="en">Restart</span></span>
+            </button>
+            <button type="button" class="chapter-btn" data-time="119.67">
+              <span class="ch-t">1:59</span><span class="ch-n"><span lang="zh-CN">长按回主页</span><span lang="en">Back home</span></span>
+            </button>
+          </div>
+          <p class="cinema-note">
+            <span lang="zh-CN">全程无音轨录制，包含启动器/管理窗口界面与部分慢放镜头。商店目录为本地 RC 预览，在线服务内容以实际网络与地区为准。</span>
+            <span lang="en">Recorded with zero audio track, combining in-game capture, desktop UI previews, and slow-motion clips. Store view shows the local RC catalog; online feeds vary by network and region.</span>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- In-Game Visual Showcase (Bento) -->
+    <section class="section" id="showcase">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">03 · <span lang="zh-CN">实机画面</span><span lang="en">IN-GAME GALLERY</span></span>
+            <h2>
+              <span lang="zh-CN">每张都是游戏里跑出来的画面</span>
+              <span lang="en">Captured straight from the live game</span>
+            </h2>
+          </div>
+          <p class="section-head-note">
+            <span lang="zh-CN">点击任意图片放大查看</span>
+            <span lang="en">Click any shot to inspect full size</span>
+          </p>
+        </div>
+
+        <div class="bento">
+          <!-- Wide Overlay Feature with quick toggle between Notification & Lyrics -->
+          <article class="bento-card bento-wide">
+            <button type="button" class="shot-trigger" data-lightbox="assets/images/shot-overlay.jpg" data-cap-zh="原生胶囊 Overlay：收起手机后在画面上方显示 App 通知" data-cap-en="Native Overlay Capsule: App notifications appear at the top once the phone is put away">
+              <img id="overlayHeroImg" src="assets/images/shot-overlay.jpg" width="1280" height="720" loading="lazy" alt="Vice Phone notification capsule floating above the character in GTA VI">
+            </button>
+            <div class="bento-meta bento-meta-row">
+              <div>
+                <h3><span lang="zh-CN">原生单行胶囊 Overlay</span><span lang="en">Native HUD Capsule Overlay</span></h3>
+                <p><span lang="zh-CN">举起手机自动隐藏，收起后显示同步歌词或 App 通知；支持 6 锚点、像素偏移与缩放。</span><span lang="en">Hides automatically while Vice Phone is raised; displays synced lyrics or app alerts with 6 anchors, pixel offsets, and scale.</span></p>
+              </div>
+              <div class="pill-switch" role="group" aria-label="Overlay mode">
+                <button type="button" class="pill-btn is-active" data-overlay-src="assets/images/shot-overlay.jpg" data-cap-zh="原生胶囊 Overlay：收起手机后在画面上方显示 App 通知" data-cap-en="Native Overlay Capsule: App notifications appear at the top once the phone is put away">
+                  <span lang="zh-CN">通知</span><span lang="en">Alert</span>
+                </button>
+                <button type="button" class="pill-btn" data-overlay-src="assets/images/shot-lyrics-hud.jpg" data-cap-zh="原生胶囊 Overlay：后台播放本地音乐时实时显示同步歌词" data-cap-en="Native Overlay Capsule: Synced track lyrics while playing local music in the background">
+                  <span lang="zh-CN">歌词</span><span lang="en">Lyrics</span>
+                </button>
+              </div>
+            </div>
+          </article>
+
+          <!-- TikTok inside car -->
+          <article class="bento-card">
+            <button type="button" class="shot-trigger" data-lightbox="assets/images/shot-tiktok.jpg" data-cap-zh="车内实机：一边驾驶俯瞰城区天际线，一边在手机浏览竖屏短视频" data-cap-en="In the car: vertical short-video feed running over the Leonida skyline">
+              <img src="assets/images/shot-tiktok.jpg" width="1200" height="857" loading="lazy" alt="TikTok running inside the phone while driving in GTA VI">
+            </button>
+            <div class="bento-meta">
+              <h3><span lang="zh-CN">车内竖屏短视频</span><span lang="en">Short Video in the Car</span></h3>
+              <p><span lang="zh-CN">基于系统 WebView2 与固定虚拟域名运行，无需额外捆绑浏览器内核。</span><span lang="en">Powered by system WebView2 and isolated VirtualHost origins—no bundled browser bloat.</span></p>
+            </div>
+          </article>
+
+          <!-- Page 2 & 2x1 Widget -->
+          <article class="bento-card">
+            <button type="button" class="shot-trigger" data-lightbox="assets/images/shot-page2.jpg" data-cap-zh="第 2 页桌面：Leonida 日落壁纸、2×1 静态备忘录小组件与分页圆点" data-cap-en="Home Page 2: Leonida sunset wallpaper, 2×1 Static Notes widget, and pagination dots">
+              <img src="assets/images/shot-page2.jpg" width="960" height="720" loading="lazy" alt="Vice Phone home screen page 2 with 2x1 widget">
+            </button>
+            <div class="bento-meta">
+              <h3><span lang="zh-CN">多页桌面与小组件</span><span lang="en">Pages &amp; Desktop Widgets</span></h3>
+              <p><span lang="zh-CN">应用可声明 2×1 或 4×1 桌面组件，并实时更新一行状态摘要。</span><span lang="en">Apps can declare 2×1 or 4×1 widgets and push a live single-line status summary.</span></p>
+            </div>
+          </article>
+
+          <!-- Vice Radio -->
+          <article class="bento-card">
+            <button type="button" class="shot-trigger" data-lightbox="assets/images/shot-radio.jpg" data-cap-zh="VICE RADIO 内置音乐播放器：本地歌单、LRC/内嵌歌词与双 Tab 设置" data-cap-en="VICE RADIO built-in player: local library, .lrc/embedded lyrics, and 2-tab settings">
+              <img src="assets/images/shot-radio.jpg" width="960" height="720" loading="lazy" alt="Vice Radio music player with synced lyrics">
+            </button>
+            <div class="bento-meta">
+              <h3><span lang="zh-CN">VICE RADIO 本地音乐</span><span lang="en">VICE RADIO Music</span></h3>
+              <p><span lang="zh-CN">支持 <code>.lrc</code> 与音频内嵌歌词、自适应响度均衡，底部组件随时进入。</span><span lang="en">Reads <code>.lrc</code> and embedded lyrics with loudness normalization—always one tap from Home.</span></p>
+            </div>
+          </article>
+
+          <!-- Hongguo -->
+          <article class="bento-card">
+            <button type="button" class="shot-trigger" data-lightbox="assets/images/shot-hongguo.jpg" data-cap-zh="红果短剧：暗色竖屏目录与选集浏览界面" data-cap-en="Hongguo: vertical short-drama catalog and episode browser">
+              <img src="assets/images/shot-hongguo.jpg" width="960" height="720" loading="lazy" alt="Hongguo short drama app running on Vice Phone">
+            </button>
+            <div class="bento-meta">
+              <h3><span lang="zh-CN">红果短剧</span><span lang="en">Hongguo Short Drama</span></h3>
+              <p><span lang="zh-CN">托管独立 Node.js 运行时，零 Electron，手柄与键鼠直接选集追剧。</span><span lang="en">Managed standalone Node.js runtime with zero Electron and full pad/keyboard control.</span></p>
+            </div>
+          </article>
+
+          <!-- GBA -->
+          <article class="bento-card">
+            <button type="button" class="shot-trigger" data-lightbox="assets/images/shot-gba.jpg" data-cap-zh="GBA 掌机模拟器（纯 Rust）：内置测试卡带画面、虚拟按键与 .sav 存档" data-cap-en="Pure Rust GBA Emulator: built-in test ROM capture, virtual pad, and .sav saves">
+              <img src="assets/images/shot-gba.jpg" width="960" height="720" loading="lazy" alt="Pure Rust GBA emulator running the built-in test ROM on Vice Phone">
+            </button>
+            <div class="bento-meta">
+              <h3><span lang="zh-CN">GBA 掌机 · 纯 Rust</span><span lang="en">GBA · Pure Rust</span></h3>
+              <p><span lang="zh-CN">直连双命名管道推流，内置测试卡带与 HLE BIOS，可自备 ROM 游玩（实际帧率取决于游戏与硬件）。</span><span lang="en">Direct dual Named Pipe streaming with built-in test ROM &amp; HLE BIOS; supply your own ROMs (frame rate varies by game and hardware).</span></p>
+            </div>
+          </article>
+
+          <!-- Settings + Live Wallpaper / Overlay Preview -->
+          <article class="bento-card">
+            <button type="button" class="shot-trigger" data-lightbox="assets/images/shot-settings-overlay.jpg" data-cap-zh="手机内实时设置：一边调胶囊位置与大小，一边在游戏顶部看实时预览" data-cap-en="In-phone settings: tune Overlay anchor, offset, and scale with a live capsule preview">
+              <img src="assets/images/shot-settings-overlay.jpg" width="900" height="1012" loading="lazy" alt="Vice Phone settings adjusting overlay capsule with live preview above">
+            </button>
+            <div class="bento-meta">
+              <h3><span lang="zh-CN">游戏内 3-Tab 设置</span><span lang="en">3-Tab Phone Settings</span></h3>
+              <p><span lang="zh-CN">边玩边调悬浮胶囊、切换壁纸与语言、一键重启 Vice Phone 不关游戏。</span><span lang="en">Adjust the HUD capsule live, swap wallpapers and locale, or restart Vice Phone mid-game.</span></p>
+            </div>
+          </article>
+
+          <!-- Static Notes & Keys Wallpaper -->
+          <article class="bento-card">
+            <button type="button" class="shot-trigger" data-lightbox="assets/images/shot-settings-keys.jpg" data-cap-zh="Keys 海岸金壁纸与系统页：支持多套壁纸主题、自动同步游戏语言与 Profile 切换" data-cap-en="Keys Coast Gold wallpaper and System tab: themes, live game language sync, and profile sets">
+              <img src="assets/images/shot-settings-keys.jpg" width="960" height="720" loading="lazy" alt="Vice Phone system settings with Keys Coast Gold wallpaper">
+            </button>
+            <div class="bento-meta">
+              <h3><span lang="zh-CN">壁纸主题与中英同步</span><span lang="en">Themes &amp; Bilingual Sync</span></h3>
+              <p><span lang="zh-CN">自动跟随 LarpCity F10 菜单语言，也支持在手机、启动器和管理窗手动切换。</span><span lang="en">Follows LarpCity’s F10 language live, with manual override across phone, launcher, and manager.</span></p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Desktop Companion Tools -->
+    <section class="section" id="tools">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">04 · <span lang="zh-CN">配套桌面端</span><span lang="en">DESKTOP COMPANIONS</span></span>
+            <h2>
+              <span lang="zh-CN">三端统一视觉，开箱即用。</span>
+              <span lang="en">One Leonida design across game and desktop.</span>
+            </h2>
+          </div>
+          <div class="tab-bar" role="tablist" aria-label="Desktop tools">
+            <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tool="launcher">
+              <span lang="zh-CN">启动器</span><span lang="en">Launcher</span>
+            </button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tool="manager">
+              <span lang="zh-CN">管理窗口</span><span lang="en">Manager</span>
+            </button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tool="catalog">
+              <span lang="zh-CN">应用商店</span><span lang="en">App Store</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="tool-stage">
+          <div class="tool-panel is-active" role="tabpanel" data-tool-panel="launcher">
+            <figure class="tool-frame tool-frame-narrow">
+              <img src="assets/images/ui-launcher.jpg" width="720" height="568" loading="lazy" alt="Vice Phone zero-console GUI Launcher">
+            </figure>
+            <div class="tool-info">
+              <span class="tool-path">Launcher.exe</span>
+              <h3><span lang="zh-CN">零黑框原生启动器</span><span lang="en">Zero-console GUI Launcher</span></h3>
+              <ul>
+                <li><span lang="zh-CN">定位包含 <code>game_scarlett_master.exe</code> 的游戏目录，一键创建桌面快捷方式。</span><span lang="en">Pick your folder containing <code>game_scarlett_master.exe</code> and create a Desktop shortcut.</span></li>
+                <li><span lang="zh-CN">Xbox Series S（推荐）/ Series X 预设，内置跳过开场与自动启动 Vice Phone 开关。</span><span lang="en">Xbox Series S (recommended) / Series X presets, skip-intro, and auto Vice Phone toggles.</span></li>
+                <li><span lang="zh-CN">内置中英切换与管理窗口快捷入口，无终端黑框干扰。</span><span lang="en">Built-in bilingual toggle and direct Manager access with zero console windows.</span></li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="tool-panel" role="tabpanel" data-tool-panel="manager" hidden>
+            <figure class="tool-frame">
+              <img src="assets/images/ui-manager.jpg" width="1120" height="692" loading="lazy" alt="Vice Phone desktop Manager window on manager.larpphone.local">
+            </figure>
+            <div class="tool-info">
+              <span class="tool-path">manager.larpphone.local</span>
+              <h3><span lang="zh-CN">独立 WebView2 管理窗口</span><span lang="en">Built-in Desktop Manager</span></h3>
+              <ul>
+                <li><span lang="zh-CN">指定本地音乐目录、播放模式与音量，实时同步至游戏内手机。</span><span lang="en">Select your local music folder, playback mode, and volume—synced live to the game.</span></li>
+                <li><span lang="zh-CN">6 宫格胶囊锚点预览、偏移滑块、缩放与「发送测试通知」实机调试。</span><span lang="en">6-anchor capsule preview, offset sliders, scale, and one-click test notification dispatch.</span></li>
+                <li><span lang="zh-CN">管理 Profile、桌面排序、独立测试窗口（<code>test-app</code>）与网页登录窗。</span><span lang="en">Manage profiles, icon order, standalone app testing (<code>test-app</code>), and login windows.</span></li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="tool-panel" role="tabpanel" data-tool-panel="catalog" hidden>
+            <figure class="tool-frame">
+              <img src="assets/images/ui-catalog.jpg" width="1120" height="780" loading="lazy" alt="Vice Phone App Store showing all 7 RC1 apps">
+            </figure>
+            <div class="tool-info">
+              <span class="tool-path">.lpa v2 Registry</span>
+              <h3><span lang="zh-CN">一键安装与本地校验</span><span lang="en">One-click Store &amp; Local .lpa</span></h3>
+              <ul>
+                <li><span lang="zh-CN">直接从商店安装 RC1 协议 v2 应用，或拖入可信的本地 <code>.lpa</code> 包（上限 256 MiB）。</span><span lang="en">Install v2 apps straight from the catalog or drop a trusted local <code>.lpa</code> package (up to 256 MiB).</span></li>
+                <li><span lang="zh-CN">升级自动保留 <code>data/</code> 与 <code>roms/</code>；若升级中断，保留 <code>.upgrade_*</code> 重试即可恢复。</span><span lang="en">Upgrades keep <code>data/</code> and <code>roms/</code> intact; keep <code>.upgrade_*</code> to recover if interrupted.</span></li>
+                <li><span lang="zh-CN">自定义 <code>apps_dir</code> 安装位置，拖拽或按钮调整桌面图标顺序。</span><span lang="en">Set a custom <code>apps_dir</code> and drag or click to reorder enabled apps.</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- App Catalog (7 real RC1 apps) -->
+    <section class="section" id="apps">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">05 · <span lang="zh-CN">应用生态 · RC1</span><span lang="en">APP CATALOG · RC1</span></span>
+            <h2>
+              <span lang="zh-CN">7 款首发应用，全部升级至协议 v2</span>
+              <span lang="en">7 RC1 packages on protocol v2</span>
+            </h2>
+          </div>
+          <div class="filter-bar" role="group" aria-label="Filter apps">
+            <button type="button" class="pill-btn is-active" data-filter="all"><span lang="zh-CN">全部 (7)</span><span lang="en">All (7)</span></button>
+            <button type="button" class="pill-btn" data-filter="webapp">WebApp (6)</button>
+            <button type="button" class="pill-btn" data-filter="native">Native (1)</button>
+          </div>
+        </div>
+
+        <p class="section-desc">
+          <span lang="zh-CN">部分应用包含本地代码；网络应用可能需要登录，具体内容与可用性因网络与地区而异。从发布页下载本地包时，请先对照 <code>SHA256SUMS.txt</code> 校验。</span>
+          <span lang="en">Some packages run local code. Online services may require sign-in and vary by region. Verify local downloads against <code>SHA256SUMS.txt</code> before installing.</span>
+        </p>
+
+        <div class="app-grid">
+          <article class="app-card" data-runtime="webapp">
+            <img src="assets/icons/hongguo.png" width="52" height="52" loading="lazy" alt="Hongguo">
+            <div class="app-card-body">
+              <div class="app-card-head">
+                <h3><span lang="zh-CN">红果短剧</span><span lang="en">Hongguo</span></h3>
+                <span class="rt-badge rt-web">WebApp</span>
+              </div>
+              <p><span lang="zh-CN">竖屏短剧目录与选集追剧，内置独立 Node.js 运行时。</span><span lang="en">Vertical short-drama catalog and episodes with standalone Node.js runtime.</span></p>
+              <span class="app-meta">v0.3.0-rc.1 · 43.33 MB</span>
+            </div>
+          </article>
+
+          <article class="app-card" data-runtime="webapp">
+            <img src="assets/icons/hghub.png" width="52" height="52" loading="lazy" alt="HGhub">
+            <div class="app-card-body">
+              <div class="app-card-head">
+                <h3><span lang="zh-CN">黄果短剧</span><span lang="en">HGhub</span></h3>
+                <span class="rt-badge rt-web">WebApp</span>
+              </div>
+              <p><span lang="zh-CN">多源短剧聚合、最近观看与收藏，混合静态前端 + 内置 Rust API 后端。</span><span lang="en">Multi-source drama aggregator with recent &amp; saved lists (hybrid UI + Rust API).</span></p>
+              <span class="app-meta">v0.3.0-rc.1 · 5.46 MB</span>
+            </div>
+          </article>
+
+          <article class="app-card" data-runtime="native">
+            <img src="assets/icons/gba-emu.png" width="52" height="52" loading="lazy" alt="GBA Emulator">
+            <div class="app-card-body">
+              <div class="app-card-head">
+                <h3><span lang="zh-CN">GBA 掌机</span><span lang="en">GBA Emulator</span></h3>
+                <span class="rt-badge rt-native">Native</span>
+              </div>
+              <p><span lang="zh-CN">纯 Rust 模拟器，内置 HLE BIOS 与测试卡带，支持 <code>.sav</code> 存档与自备 ROM。</span><span lang="en">Pure Rust emulator with HLE BIOS, test ROM, <code>.sav</code> saves; bring your own ROMs.</span></p>
+              <span class="app-meta">v2.0.0-rc.1 · 0.44 MB</span>
+            </div>
+          </article>
+
+          <article class="app-card" data-runtime="webapp">
+            <img src="assets/icons/douyin-phone.png" width="52" height="52" loading="lazy" alt="Douyin">
+            <div class="app-card-body">
+              <div class="app-card-head">
+                <h3><span lang="zh-CN">抖音</span><span lang="en">Douyin</span></h3>
+                <span class="rt-badge rt-web">WebApp</span>
+              </div>
+              <p><span lang="zh-CN">零 <code>.exe</code> 声明式包，竖屏推荐流、弹幕/清屏切换与桌面扫码登录窗。</span><span lang="en">Zero-<code>.exe</code> portrait feed with danmaku/clean-view toggle and desktop QR login.</span></p>
+              <span class="app-meta">v0.2.0-rc.1 · 0.02 MB</span>
+            </div>
+          </article>
+
+          <article class="app-card" data-runtime="webapp">
+            <img src="assets/icons/bili-live.png" width="52" height="52" loading="lazy" alt="Bilibili Live">
+            <div class="app-card-body">
+              <div class="app-card-head">
+                <h3><span lang="zh-CN">优酱直播</span><span lang="en">Bilibili Live</span></h3>
+                <span class="rt-badge rt-web">WebApp</span>
+              </div>
+              <p><span lang="zh-CN">零 <code>.exe</code> 声明式包，B 站竖屏直播间，支持自定义房间号热重载与静音/调音/刷新。</span><span lang="en">Zero-<code>.exe</code> vertical Bilibili Live viewer with room hot-reload and mute/volume/refresh controls.</span></p>
+              <span class="app-meta">v0.3.0-rc.1 · 0.04 MB</span>
+            </div>
+          </article>
+
+          <article class="app-card" data-runtime="webapp">
+            <img src="assets/icons/x-phone.png" width="52" height="52" loading="lazy" alt="X">
+            <div class="app-card-body">
+              <div class="app-card-head">
+                <h3>X (Twitter)</h3>
+                <span class="rt-badge rt-web">WebApp</span>
+              </div>
+              <p><span lang="zh-CN">零 <code>.exe</code> 声明式包，竖屏时间线、代理配置与独立桌面登录窗口。</span><span lang="en">Zero-<code>.exe</code> vertical timeline with proxy support and desktop login window.</span></p>
+              <span class="app-meta">v0.3.0-rc.1 · 0.01 MB</span>
+            </div>
+          </article>
+
+          <article class="app-card" data-runtime="webapp">
+            <img src="assets/icons/tiktok-phone.png" width="52" height="52" loading="lazy" alt="TikTok">
+            <div class="app-card-body">
+              <div class="app-card-head">
+                <h3>TikTok</h3>
+                <span class="rt-badge rt-web">WebApp</span>
+              </div>
+              <p><span lang="zh-CN">零 <code>.exe</code> 声明式包，竖屏短视频流、代理配置与独立桌面登录窗口。</span><span lang="en">Zero-<code>.exe</code> vertical short-video feed with proxy support and desktop login window.</span></p>
+              <span class="app-meta">v0.3.0-rc.1 · &lt;0.01 MB</span>
+            </div>
+          </article>
+        </div>
+
+        <div class="section-actions">
+          <a class="btn btn-secondary" href="https://github.com/bramblex/vice-phone-apps/releases/tag/v1.0.0-rc.1">
+            <span lang="zh-CN">查看全部 7 个 .lpa 包与 <span class="nw">SHA256SUMS ↗</span></span>
+            <span lang="en">All 7 .lpa packages &amp; <span class="nw">SHA256SUMS ↗</span></span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Setup & Upgrade -->
+    <section class="section" id="start">
+      <div class="container">
+        <span class="eyebrow">06 · <span lang="zh-CN">安装与升级</span><span lang="en">SETUP &amp; UPGRADE</span></span>
+        <h2>
+          <span lang="zh-CN">三步启动 Vice Phone</span>
+          <span lang="en">Up and running in three steps</span>
+        </h2>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <span class="step-num">01</span>
+            <h3><span lang="zh-CN">解压并校验整合包</span><span lang="en">Extract &amp; verify</span></h3>
+            <p><span lang="zh-CN">从 RC1 发布页下载 ZIP 与校验文件，核对 SHA-256 后解压至可写的新目录。使用红果短剧时，请避开以点号开头的文件夹名。</span><span lang="en">Download the ZIP and checksum from RC1, verify SHA-256, and extract to a new writable folder. For Hongguo, avoid folder names starting with a dot.</span></p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-num">02</span>
+            <h3><span lang="zh-CN">选择游戏目录</span><span lang="en">Select your game</span></h3>
+            <p><span lang="zh-CN">运行 <code>Launcher.exe</code>，选择包含 <code>game_scarlett_master.exe</code> 的文件夹。建议先用 <strong>Series S</strong> 预设，显存充足再尝试 Series X。</span><span lang="en">Launch <code>Launcher.exe</code> and pick the directory containing <code>game_scarlett_master.exe</code>. Start with <strong>Series S</strong>; try Series X if you have headroom.</span></p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-num">03</span>
+            <h3><span lang="zh-CN">按 ↑ 掏出手机</span><span lang="en">Raise the phone</span></h3>
+            <p><span lang="zh-CN">进入自由行动场景后按 <kbd>↑</kbd> 或十字键上举起手机。若出现原生界面，短按 <kbd>C</kbd>、鼠标中键或 <kbd class="pad-stick">R3</kbd> 切换。</span><span lang="en">In free roam press <kbd>↑</kbd> or D-pad Up to raise the phone. If the native screen appears, tap <kbd>C</kbd>, middle click, or <kbd class="pad-stick">R3</kbd>.</span></p>
+          </article>
+        </div>
+
+        <aside class="upgrade-box">
+          <div class="upgrade-text">
+            <strong><span lang="zh-CN">正在从旧版升级？</span><span lang="en">Upgrading from an earlier build?</span></strong>
+            <p><span lang="zh-CN">先退出游戏和管理窗口，完整备份 <code>data</code>、<code>larp-phone</code> 与自定义应用目录。将 RC1 解压至独立新目录，保留旧版方便回退；协议 v1 应用已不兼容，请在 RC 商店重装 v2 版本。若应用升级中断，保留隐藏的 <code>.upgrade_*</code> 目录并在关闭应用后重试安装。</span><span lang="en">Close the game and Manager first. Back up <code>data</code>, <code>larp-phone</code>, and custom app directories. Extract RC1 separately to keep rollback easy, and reinstall protocol v2 apps from the RC catalog (v1 apps cannot run). After an interrupted update, keep <code>.upgrade_*</code> and reinstall with the app closed.</span></p>
+          </div>
+          <a class="btn btn-secondary" href="https://github.com/bramblex/vice-phone/blob/larp-v1.4.0-v1.0.0-rc.1/docs/START-HERE.md">
+            <span lang="zh-CN">阅读完整安装与<span class="nw">恢复指南 ↗</span></span>
+            <span lang="en">Setup &amp; <span class="nw">recovery guide ↗</span></span>
+          </a>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Controls & FAQ -->
+    <section class="section" id="help">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">07 · <span lang="zh-CN">按键与问答</span><span lang="en">CONTROLS &amp; FAQ</span></span>
+            <h2>
+              <span lang="zh-CN">键鼠与手柄完全对齐</span>
+              <span lang="en">Unified PC &amp; gamepad controls</span>
+            </h2>
+          </div>
+        </div>
+
+        <p class="section-desc">
+          <span lang="zh-CN">仅在 Vice Phone 激活时接管下表按键；<code>LT</code>/<code>RT</code>、摇杆、<code>WASD</code>、<code>Space</code>、<code>Shift</code> 与鼠标视角始终留给 GTA VI。</span>
+          <span lang="en">Only the bindings below are captured while Vice Phone is active. <code>LT</code>/<code>RT</code>, sticks, <code>WASD</code>, <code>Space</code>, <code>Shift</code>, and mouse look stay free for GTA VI.</span>
+        </p>
+
+        <div class="controls-grid" role="table" aria-label="Controls mapping">
+          <div class="ctrl-row ctrl-head" role="row">
+            <span role="columnheader"><span lang="zh-CN">操作</span><span lang="en">Action</span></span>
+            <span role="columnheader"><span lang="zh-CN">键鼠</span><span lang="en">PC KBM</span></span>
+            <span role="columnheader"><span lang="zh-CN">手柄</span><span lang="en">Gamepad</span></span>
+          </div>
+
+          <div class="ctrl-row" role="row">
+            <span class="ctrl-act" role="cell"><span lang="zh-CN">切换原生 / Vice Phone</span><span lang="en">Toggle Native / Vice Phone</span></span>
+            <span class="ctrl-keys" role="cell"><kbd>C</kbd> <kbd>MMB</kbd></span>
+            <span class="ctrl-keys" role="cell"><kbd class="pad-stick">R3</kbd></span>
+          </div>
+
+          <div class="ctrl-row" role="row">
+            <span class="ctrl-act" role="cell"><span lang="zh-CN">强制退出应用回主页</span><span lang="en">Force-exit app to Home</span></span>
+            <span class="ctrl-keys" role="cell"><span class="hold-lbl"><span lang="zh-CN">长按</span><span lang="en">Hold</span></span> <kbd>C</kbd> / <kbd>MMB</kbd> <span class="hold-time">≥ 0.55 s</span></span>
+            <span class="ctrl-keys" role="cell"><span class="hold-lbl"><span lang="zh-CN">长按</span><span lang="en">Hold</span></span> <kbd class="pad-stick">R3</kbd> <span class="hold-time">≥ 0.55 s</span></span>
+          </div>
+
+          <div class="ctrl-row" role="row">
+            <span class="ctrl-act" role="cell"><span lang="zh-CN">上下左右导航</span><span lang="en">Navigate</span></span>
+            <span class="ctrl-keys" role="cell"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> <span class="sep">+</span> <span lang="zh-CN">滚轮</span><span lang="en">Wheel</span></span>
+            <span class="ctrl-keys" role="cell"><kbd>D-Pad</kbd></span>
+          </div>
+
+          <div class="ctrl-row" role="row">
+            <span class="ctrl-act" role="cell"><span lang="zh-CN">确认 / 播放 / 暂停</span><span lang="en">Confirm / Play / Pause</span></span>
+            <span class="ctrl-keys" role="cell"><kbd>Enter</kbd> <kbd>LMB</kbd></span>
+            <span class="ctrl-keys" role="cell"><kbd class="pad-btn pad-a">A</kbd></span>
+          </div>
+
+          <div class="ctrl-row" role="row">
+            <span class="ctrl-act" role="cell"><span lang="zh-CN">返回 / 主页收起手机</span><span lang="en">Back / Put away from Home</span></span>
+            <span class="ctrl-keys" role="cell"><kbd>Backspace</kbd> <kbd>RMB</kbd></span>
+            <span class="ctrl-keys" role="cell"><kbd class="pad-btn pad-b">B</kbd></span>
+          </div>
+
+          <div class="ctrl-row" role="row">
+            <span class="ctrl-act" role="cell"><span lang="zh-CN">功能键 1 / 功能键 2</span><span lang="en">Function 1 / Function 2</span></span>
+            <span class="ctrl-keys" role="cell"><kbd>R</kbd> <kbd>F</kbd></span>
+            <span class="ctrl-keys" role="cell"><kbd class="pad-btn pad-x">X</kbd> <kbd class="pad-btn pad-y">Y</kbd></span>
+          </div>
+
+          <div class="ctrl-row" role="row">
+            <span class="ctrl-act" role="cell"><span lang="zh-CN">翻页 / 切标签 / GBA L·R</span><span lang="en">Page / Tab / GBA L·R</span></span>
+            <span class="ctrl-keys" role="cell"><kbd>Q</kbd> <kbd>E</kbd> <kbd>M4</kbd> <kbd>M5</kbd></span>
+            <span class="ctrl-keys" role="cell"><kbd class="pad-bump">LB</kbd> <kbd class="pad-bump">RB</kbd></span>
+          </div>
+        </div>
+
+        <div class="faq-list">
+          <details>
+            <summary><span lang="zh-CN">怎么播放自己的本地音乐和歌词？</span><span lang="en">How do I play my own music and lyrics?</span></summary>
+            <p><span lang="zh-CN">在管理窗口选择音乐文件夹并保存，然后点击手机底部的音乐组件打开 <strong>VICE RADIO</strong>。支持 <code>.lrc</code> 外挂歌词与音频内嵌歌词；收起手机后，歌词可实时显示在顶部原生胶囊里。</span><span lang="en">Choose a music folder in Manager, save, and open the bottom music widget for <strong>VICE RADIO</strong>. Supports <code>.lrc</code> and embedded lyrics, displayed in the top HUD capsule when the phone is put away.</span></p>
+          </details>
+
+          <details>
+            <summary><span lang="zh-CN">应用一直卡在加载页怎么办？</span><span lang="en">What if an app stays stuck loading?</span></summary>
+            <p><span lang="zh-CN">长按 <kbd>C</kbd>、鼠标中键或 <kbd class="pad-stick">R3</kbd> ≥ 0.55 秒强制回主页（也可直接按返回取消加载）。检查网络、管理窗口登录状态以及应用是否为协议 v2。若手机仍无响应，可在「设置 → 系统 → 重启 Vice Phone」中独立重启，不影响游戏运行。</span><span lang="en">Hold <kbd>C</kbd>, middle click, or <kbd class="pad-stick">R3</kbd> for ≥ 0.55 s to return Home (or press Back to cancel loading). Check connectivity, login in Manager, and protocol v2 compatibility. If needed, choose <em>Settings → System → Restart Vice Phone</em> without closing the game.</span></p>
+          </details>
+
+          <details>
+            <summary><span lang="zh-CN">如何开发或适配 Vice Phone 应用（.lpa）？</span><span lang="en">How do I build a Vice Phone app (.lpa)?</span></summary>
+            <p><span lang="zh-CN">清单 <code>app.json</code> 需设置 <code>"min_phone_protocol": 2</code>。WebApp 每次加载文档并在首屏绘制完成后调用 <code>window.larpPhoneApp.ready()</code>；原生应用在收到 welcome 后发送 <code>{"type":"ready","epoch":1}</code> 并等待对应的 <code>ready_ack</code>。添加 <code>"widget": {"columns": 2}</code> 或 <code>4</code> 可提供桌面小组件。完整规范见 <a href="https://github.com/bramblex/vice-phone/blob/larp-v1.4.0-v1.0.0-rc.1/docs/larp-phone-app-architecture.md">架构文档 ↗</a> 与 <a href="https://github.com/bramblex/vice-phone/blob/larp-v1.4.0-v1.0.0-rc.1/docs/widgets.md">小组件协议 ↗</a>。</span><span lang="en">Set <code>"min_phone_protocol": 2</code> in <code>app.json</code>. Call <code>window.larpPhoneApp.ready()</code> after rendering the first screen of each WebApp document. Native apps send <code>{"type":"ready","epoch":1}</code> after welcome and wait for the matching <code>ready_ack</code>. Add <code>"widget": {"columns": 2}</code> or <code>4</code> for home widgets. See the <a href="https://github.com/bramblex/vice-phone/blob/larp-v1.4.0-v1.0.0-rc.1/docs/larp-phone-app-architecture.md">Architecture Spec ↗</a> and <a href="https://github.com/bramblex/vice-phone/blob/larp-v1.4.0-v1.0.0-rc.1/docs/widgets.md">Widgets Spec ↗</a>.</span></p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="favicon.svg" width="24" height="24" alt="">
+        <div>
+          <strong>Vice Phone</strong>
+          <span>1.0 RC1 · LarpCity v1.4.0 (ebb48959) · GPL-3.0-only · <span lang="zh-CN">非官方开源项目</span><span lang="en">Unofficial open-source project</span></span>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/bramblex/vice-phone">GitHub ↗</a>
+        <a href="https://github.com/bramblex/vice-phone/releases/tag/larp-v1.4.0-v1.0.0-rc.1"><span lang="zh-CN">RC1 发布页</span><span lang="en">RC1 Release</span> ↗</a>
+        <a href="https://github.com/bramblex/vice-phone-apps/releases/tag/v1.0.0-rc.1"><span lang="zh-CN">应用商店</span><span lang="en">App Catalog</span> ↗</a>
+        <a href="https://github.com/bramblex/vice-phone/blob/larp-v1.4.0-v1.0.0-rc.1/docs/START-HERE.md"><span lang="zh-CN">安装指南</span><span lang="en">Setup Guide</span> ↗</a>
+        <a href="https://github.com/bramblex/vice-phone/blob/larp-v1.4.0-v1.0.0-rc.1/docs/larp-phone-app-architecture.md"><span lang="zh-CN">开发者 SDK</span><span lang="en">SDK Docs</span> ↗</a>
+        <a href="https://github.com/bramblex/vice-phone/issues"><span lang="zh-CN">问题反馈</span><span lang="en">Issues</span> ↗</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightbox Modal -->
+  <dialog id="lightbox" class="lightbox" aria-label="Screenshot preview">
+    <div class="lightbox-body">
+      <button type="button" id="lbClose" class="lb-close" aria-label="Close / 关闭">×</button>
+      <img id="lbImg" src="" alt="">
+      <p id="lbCap" class="lb-cap"></p>
+    </div>
+  </dialog>
+</body>
+</html>
