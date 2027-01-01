@@ -1,11 +1,11 @@
 {
-  "windows_full_sha256": "213bc7a269cdfdba947fcf5d3a5a1187f2aaa4b44627c727e90ce6168bd5af81",
+  "windows_full_sha256": "5f25841c2ee7157ade78838db8741aab6c07954503a9ec75fa5817767f234d1c",
   "repo_url": "https://git.larpcity.xyz/larpcity/larp.git",
-  "ref": "v1.4.1",
-  "commit": "52489175017a73086b7edfd1cc6780c1e249c3ff",
-  "commit_short": "52489175",
-  "commit_date": "2026-12-30 07:56:04 +0530",
-  "describe": "v1.4.1",
+  "ref": "v1.4.3",
+  "commit": "64c1b7decf1714ea38e218eb5403bf66fe5b07bf",
+  "commit_short": "64c1b7de",
+  "commit_date": "2026-12-31 18:34:45 +0530",
+  "describe": "v1.4.3",
   "hook_files": [
     "crates/larp-core/src/lib.rs",
     "crates/larp-gpu/src/lib.rs",
